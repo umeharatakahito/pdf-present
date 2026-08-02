@@ -1,0 +1,8 @@
+{
+  "name": "pdf-presenter-server",
+  "version": "1.0.0",
+  "bin": "server.js",
+  "pkg": {
+    "assets": ["pdf-present.html", "remote.html", "display.html"]
+  }
+}
