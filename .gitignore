@@ -1,0 +1,16 @@
+node_modules/
+
+# ローカル配布用バイナリと世代バックアップ
+server*.exe
+pdf-presentのバックアップ.html
+
+# 利用者が作成するプレゼンデータ／書き出し画像
+*.presentpack
+*.present-draft.json
+pdf-page-*.png
+whiteboard-*.png
+
+# OS・エディター
+.DS_Store
+Thumbs.db
+.vscode/

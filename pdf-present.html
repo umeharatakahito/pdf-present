@@ -1,0 +1,2404 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF Presenter + ZoomIt風お絵描き</title>
+<style>
+  :root { --ui-bg: rgba(20,20,24,.92); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #111; overflow: hidden;
+    font-family: "Segoe UI", "Yu Gothic UI", Meiryo, system-ui, sans-serif; color: #eee; }
+
+  #stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #wrap { position: relative; box-shadow: 0 0 40px rgba(0,0,0,.6); background: #fff; }
+  #pdfCanvas, #inkCanvas, #selectCanvas, #previewCanvas, #laserCanvas, #hoverCanvas { position: absolute; left: 0; top: 0; }
+  #pdfCanvas { position: relative; display: block; }
+  #inkCanvas, #selectCanvas, #previewCanvas, #laserCanvas, #hoverCanvas { pointer-events: none; }
+  #laserCanvas { z-index: 20; }
+  #hoverCanvas { z-index: 21; }
+
+  /* 道具のアイコンはキャンバスに自前で描くので、標準カーソルは隠す
+     （Zoomの画面共有でOSのカーソルが写らない環境でも受講者に見えるようにするため） */
+  #wrap.drawing { cursor: none; }
+  #wrap.texting { cursor: text; }
+  #wrap.erasing { cursor: none; }
+  #wrap.lasering { cursor: none; }
+  #wrap.editing { cursor: none; }
+
+  /* ---- ドロップゾーン ---- */
+  #drop { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 18px;
+    align-items: center; justify-content: center; background: #111; z-index: 50; text-align: center; }
+  #drop.hide { display: none; }
+  #drop h1 { font-size: 22px; font-weight: 600; margin: 0; }
+  #drop p { color: #999; margin: 0; line-height: 1.8; font-size: 13px; }
+  #drop.over { background: #14233a; outline: 3px dashed #4a8; outline-offset: -20px; }
+  .btn { background: #2b6cb0; color: #fff; border: 0; padding: 11px 22px; border-radius: 8px;
+    font-size: 14px; cursor: pointer; }
+  .btn.ghost { background: #333; }
+
+  /* ---- ツールバー ---- */
+  #bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+    background: var(--ui-bg); border-radius: 10px; padding: 7px 12px; display: flex; flex-direction: column; gap: 6px;
+    align-items: center; font-size: 12px; z-index: 40; user-select: none;
+    backdrop-filter: blur(6px); white-space: nowrap; }
+  #bar .barRow { display: flex; gap: 8px; align-items: center; justify-content: center; }
+  #bar.hidden { display: none; }
+  #bar button { background: #333; color: #eee; border: 0; border-radius: 6px; padding: 5px 9px;
+    cursor: pointer; font-size: 12px; }
+  #bar button:hover { background: #444; }
+  #bar button.on { background: #2b6cb0; }
+  #pageInfo { min-width: 82px; text-align: center; font-variant-numeric: tabular-nums; }
+  .sw { width: 17px; height: 17px; border-radius: 50%; border: 2px solid #555; cursor: pointer; }
+  .sw.on { border-color: #fff; }
+  .sep { width: 1px; height: 20px; background: #444; }
+  #remoteDot { width: 10px; height: 10px; border-radius: 50%; background: #666; flex-shrink: 0; }
+  #remoteDot.on { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
+
+  /* ---- 即時ツールチップ ---- */
+  [data-tip] { position: relative; }
+  [data-tip]::after {
+    content: attr(data-tip); position: absolute; bottom: calc(100% + 9px); left: 50%;
+    transform: translateX(-50%); background: #000; color: #fff; border: 1px solid #555;
+    padding: 4px 9px; border-radius: 6px; font-size: 11px; white-space: nowrap;
+    opacity: 0; pointer-events: none; transition: opacity .1s; z-index: 70; }
+  [data-tip]::before {
+    content: ""; position: absolute; bottom: calc(100% + 4px); left: 50%;
+    transform: translateX(-50%); border: 5px solid transparent; border-top-color: #555;
+    opacity: 0; pointer-events: none; transition: opacity .1s; }
+  [data-tip]:hover::after, [data-tip]:hover::before { opacity: 1; }
+
+  /* ---- ヘルプ ---- */
+  #help { position: absolute; inset: 0; background: rgba(0,0,0,.88); z-index: 60;
+    display: none; align-items: center; justify-content: center; }
+  #help.show { display: flex; }
+  #help .box { background: #1c1c22; padding: 26px 32px; border-radius: 12px; max-width: 860px; }
+  #help h2 { margin: 0 0 14px; font-size: 17px; }
+  #help table { border-collapse: collapse; font-size: 13px; }
+  #help td { padding: 3px 14px 3px 0; vertical-align: top; }
+  #help kbd { background: #333; border: 1px solid #555; border-bottom-width: 2px; border-radius: 4px;
+    padding: 1px 6px; font-family: inherit; font-size: 12px; }
+  #help .col { display: inline-block; vertical-align: top; }
+
+  /* ---- テキスト入力 ---- */
+  #textbox { position: absolute; z-index: 30; outline: none; white-space: pre; min-width: 6px;
+    line-height: 1.2; display: none; caret-color: currentColor; }
+
+  #toast { position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
+    background: var(--ui-bg); padding: 7px 16px; border-radius: 20px; font-size: 12px;
+    z-index: 45; opacity: 0; transition: opacity .25s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+
+  /* 同じサーバーに2つ以上のプレゼン画面が繋がると、互いの状態を上書きし合って
+     iPad側の表示が壊れる。待機状態にした画面にはこの帯を出して気づけるようにする */
+  #conflict { position: fixed; inset: 0; z-index: 70; background: rgba(10,10,14,.93);
+    display: none; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+    text-align: center; padding: 24px; }
+  #conflict.show { display: flex; }
+  #conflict h2 { margin: 0; font-size: 19px; font-weight: 600; }
+  #conflict p { margin: 0; color: #aaa; font-size: 13px; line-height: 1.9; }
+  #conflict button { background: #2d7ef7; color: #fff; border: 0; border-radius: 8px;
+    padding: 11px 22px; font-size: 14px; cursor: pointer; }
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <div id="wrap">
+    <canvas id="pdfCanvas"></canvas>
+    <canvas id="inkCanvas"></canvas>
+    <canvas id="selectCanvas"></canvas>
+    <canvas id="previewCanvas"></canvas>
+    <canvas id="laserCanvas"></canvas>
+    <canvas id="hoverCanvas"></canvas>
+    <div id="textbox" contenteditable="true" spellcheck="false"></div>
+  </div>
+</div>
+
+<div id="drop">
+  <h1>PDF プレゼンター <span style="color:#666;font-weight:400">+ ZoomIt風お絵描き</span></h1>
+  <p>PDFをここにドラッグ&ドロップ<br>または</p>
+  <div style="display:flex;gap:10px">
+    <button class="btn" id="pick">PDF／セットを選ぶ</button>
+    <button class="btn ghost" id="wbStart">ホワイトボードで始める</button>
+  </div>
+  <p style="margin-top:14px"><kbd style="font-family:inherit">F1</kbd> / <kbd style="font-family:inherit">?</kbd> でショートカット一覧</p>
+  <input type="file" id="file" accept="application/pdf,.pdf,.presentpack" hidden>
+</div>
+
+<div id="bar" class="hidden">
+  <div class="barRow">
+  <button id="prev" data-tip="前のページ  ·  ← / PgUp / ホイール↑">◀</button>
+  <span id="pageInfo" data-tip="先頭 Home / 末尾 End  ·  ホイールでページ送り">– / –</span>
+  <button id="next" data-tip="次のページ  ·  → / Space / PgDn / ホイール↓">▶</button>
+  <button id="btnAdd" data-tip="白板に新しいページを追加  ·  N">＋頁</button>
+  <div class="sep"></div>
+  <button id="btnWb" data-tip="ホワイトボード  ·  W">白板</button>
+  <div class="sep"></div>
+  <button id="btnLaser" data-tip="1：ポインターモード">1 ポインター</button>
+  <button id="btnDraw" data-tip="2：描画モード">2 描画</button>
+  <button id="btnEdit" data-tip="3：編集モード（選択・移動・拡大縮小）">3 編集</button>
+  <button id="btnText" data-tip="4：テキスト入力  ·  T">4 T</button>
+  <button id="btnSend" data-tip="5：iPadの下書き送出モードを切替">5 送り</button>
+  </div>
+  <div class="barRow">
+  <div class="sep"></div>
+  <span id="swatches" data-tip="Shift+ホイールで切替" style="display:flex;gap:6px"></span>
+  <div class="sep"></div>
+  <button id="thin" data-tip="細く  ·  Alt+ホイール↓">−</button>
+  <span id="wNum">4</span>
+  <button id="thick" data-tip="太く  ·  Alt+ホイール↑">＋</button>
+  <div class="sep"></div>
+  <button id="btnUndo" data-tip="元に戻す  ·  Ctrl+Z">戻す</button>
+  <button id="btnClear" data-tip="このページを全消し  ·  E">全消去</button>
+  <button id="btnShadow" data-tip="範囲内をiPad専用メモとして指定  ·  S">シャドウ</button>
+  <button id="btnSave" data-tip="この画面をPNG保存  ·  Ctrl+S">PNG</button>
+  <button id="btnSaveAll" data-tip="全ページをPNGで一括保存">一括PNG</button>
+  <button id="btnDraftSave" data-tip="PDF・下書き・iPad専用メモを1ファイルに保存">セット保存</button>
+  <button id="btnDraftLoad" data-tip="PDFまたはプレゼンセットを開く  ·  Ctrl+O">セットを開く</button>
+  <input type="file" id="draftFile" accept="application/pdf,.pdf,.presentpack,application/json,.json,.present-draft.json" hidden>
+  <button id="btnHide" data-tip="メニューを隠す  ·  H（Hでまた出ます）">×</button>
+  <div class="sep"></div>
+  <span id="remoteDot" data-tip="iPad未接続（server.jsを起動してください）"></span>
+  <button id="btnHelp" data-tip="ショートカット一覧  ·  F1 / ?">?</button>
+  </div>
+</div>
+
+<div id="help">
+  <div class="box">
+    <h2>ショートカット</h2>
+    <div class="col">
+      <table>
+        <tr><td><b>描く</b></td><td>左ドラッグ = フリーハンド</td></tr>
+        <tr><td><kbd>Shift</kbd>+ドラッグ</td><td>直線</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+ドラッグ</td><td>四角</td></tr>
+        <tr><td><kbd>Tab</kbd>+ドラッグ</td><td>楕円</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+ドラッグ</td><td>矢印（矢じりは始点側）</td></tr>
+        <tr><td><b>右クリック</b></td><td>テキストモード終了 ／ プレゼン(レーザー)と描画の切替</td></tr>
+        <tr><td><b>右ドラッグ</b></td><td>なぞった図形を<b>まるごと</b>消す</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+ホイール</td><td>描画／テキスト／プレゼン を巡回切替</td></tr>
+        <tr><td><kbd>Shift</kbd>+ホイール</td><td>色を巡回切替</td></tr>
+        <tr><td><kbd>E</kbd></td><td>このページを全消し</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>元に戻す</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>今の画面をPNG保存</td></tr>
+        <tr><td><b>セット保存／セット開く</b></td><td>PDF・下書き・iPad専用メモを1ファイル化</td></tr>
+        <tr><td><b>シャドウ</b></td><td>範囲内を次回iPadだけに見える送出不能メモへ指定</td></tr>
+        <tr><td><b>貼り付け画像をクリック</b></td><td>選択後、枠内ドラッグで移動・右下□で拡大縮小</td></tr>
+        <tr><td><kbd>1</kbd>〜<kbd>5</kbd></td><td>ポインター／描画／編集／テキスト／送り</td></tr>
+        <tr><td><kbd>3</kbd> / <b>編集</b></td><td>全オブジェクトを選択・移動・右下□で拡大縮小</td></tr>
+      </table>
+    </div>
+    <div class="col" style="margin-left:34px">
+      <table>
+        <tr><td><kbd>R</kbd><kbd>G</kbd><kbd>B</kbd><kbd>Y</kbd><kbd>P</kbd><kbd>X</kbd></td><td>赤/緑/青/黄/桃/黒</td></tr>
+        <tr><td><kbd>Alt</kbd>+ホイール</td><td>線の太さ（テキストモード中は文字サイズ）</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>&lt;</kbd>/<kbd>&gt;</kbd></td><td>文字を小さく／大きく</td></tr>
+        <tr><td><kbd>T</kbd></td><td>テキスト（既存の文字はクリックで再編集）</td></tr>
+        <tr><td>ダブルクリック</td><td>その場の文字を編集</td></tr>
+        <tr><td><kbd>W</kbd></td><td>ホワイトボード</td></tr>
+        <tr><td><kbd>N</kbd></td><td>白板に新しいページ</td></tr>
+        <tr><td>ホイール / <kbd>←</kbd><kbd>→</kbd></td><td>ページ送り</td></tr>
+        <tr><td><kbd>F</kbd> / <kbd>F11</kbd></td><td>全画面</td></tr>
+        <tr><td><kbd>H</kbd></td><td>メニューを出す / 隠す</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>入力/ヘルプを閉じる</td></tr>
+      </table>
+    </div>
+    <p style="color:#888;font-size:12px;margin:16px 0 0">
+      クリックで閉じる。書き込みはページごとに保持され、戻ればそのまま残っています（このタブを閉じるまでの一時保存です）。</p>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<div id="conflict">
+  <h2>この画面は待機中です</h2>
+  <p>
+    別のプレゼン画面が同じサーバーに接続しています。<br>
+    2つ同時に動かすと、iPad側の背景や書き込みが入れ替わって壊れます。<br>
+    使わない方のタブは閉じてください。
+  </p>
+  <button id="btnTakeOver">この画面を使う</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+(() => {
+"use strict";
+
+/* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
+const BUILD = "0802-o";
+
+const HAS_PDFJS = typeof pdfjsLib !== "undefined";
+if (HAS_PDFJS) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+}
+
+const $ = id => document.getElementById(id);
+const wrap = $("wrap"), pdfC = $("pdfCanvas"), inkC = $("inkCanvas"), selC = $("selectCanvas"), preC = $("previewCanvas"), laserC = $("laserCanvas"), hoverC = $("hoverCanvas");
+const pctx = pdfC.getContext("2d"), ictx = inkC.getContext("2d"), sctx = selC.getContext("2d"), vctx = preC.getContext("2d"), lctx = laserC.getContext("2d"), hctx = hoverC.getContext("2d");
+const textbox = $("textbox");
+
+const COLORS = ["#ff2d2d", "#22c55e", "#3b82f6", "#facc15", "#ec4899", "#111111"];
+const KEYCOLOR = { r: 0, g: 1, b: 2, y: 3, p: 4, x: 5 };
+const FONT = w => `600 ${w}px "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif`;
+
+/* 図形はすべて 0〜1 の正規化座標で保持する（＝リサイズしても崩れない・劣化しない） */
+const S = {
+  doc: null, pdfPage: 1, pdfPages: 0,
+  mode: "pdf",                 // "pdf" | "wb" | "bb"
+  wbPage: 1, wbPages: 1,
+  bbPage: 1, bbPages: 1,
+  layers: {},                  // キー -> オブジェクト配列
+  draftLayers: {},             // 保存済み下書き。Windowsには描かずiPadだけへ送る
+  memoLayers: {},              // iPad専用メモ。上矢印でもWindowsへ送出できない
+  pdfName: "presentation.pdf",
+  pdfBytes: null,
+  undo: [],                    // {key, objs} のスナップショット
+  color: COLORS[0], width: 4, textSize: 28,
+  w: 0, h: 0,                  // 表示ピクセルサイズ
+  drawing: false, erasing: false, erasedAny: false, tab: false,
+  kind: "free", start: null, path: null,
+  textMode: false, editing: null,
+  laserMode: false, mousePos: null, rightClickStart: null, rightClickedInText: false,
+  rectErase: null,          // Ctrl+右ドラッグで範囲選択して消す時の始点
+  eraserMode: false,        // iPadから指定される消しゴムモード（iPadのペンが消しゴムになる）
+  shadowMode: false, shadowSelecting: false,
+  selectedShadow: null, shadowTransform: null,
+  selectedImage: null, imageTransform: null,
+  editMode: false, selectedObjects: [], objectTransform: null, editSelecting: false,
+  sendMode: false, sendTracing: false, sendTraceIds: null,
+};
+
+/* ---------- 誤リロード防止・クラッシュ復元 ----------
+   状態はIndexedDBへ短い間隔で退避する。大きいPDFと貼付画像は変更時だけ書き直し、
+   Apple Pencilやマウスの描画追従を邪魔しないようにする。 */
+const RECOVERY_DB = "pdf-presenter-recovery-v1";
+const RECOVERY_STORE = "recovery";
+let recoveryTimer = null, recoverySaving = false, recoveryAgain = false;
+let recoveryPdfDirty = false, recoveryImagesDirty = false, recoveryReady = false;
+
+function openRecoveryDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(RECOVERY_DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(RECOVERY_STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+function recoveryGet(db, key) {
+  return new Promise((resolve, reject) => {
+    const req = db.transaction(RECOVERY_STORE, "readonly").objectStore(RECOVERY_STORE).get(key);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+function recoveryPut(tx, value, key) { tx.objectStore(RECOVERY_STORE).put(value, key); }
+function recoveryState() {
+  return {
+    version: 1, savedAt: Date.now(), hasPdf: !!S.pdfBytes, pdfName: S.pdfName,
+    mode: S.mode, pdfPage: S.pdfPage, pdfPages: S.pdfPages,
+    wbPage: S.wbPage, wbPages: S.wbPages, bbPage: S.bbPage, bbPages: S.bbPages,
+    layers: cloneJSON(S.layers), draftLayers: cloneJSON(S.draftLayers), memoLayers: cloneJSON(S.memoLayers),
+    color: S.color, width: S.width, textSize: S.textSize,
+    tool: S.sendMode ? "send" : S.shadowMode ? "shadow" : S.editMode ? "edit" : S.textMode ? "text" : S.laserMode ? "laser" : "draw",
+  };
+}
+function scheduleRecoverySave(delay = 450) {
+  if (!recoveryReady) return;
+  clearTimeout(recoveryTimer);
+  recoveryTimer = setTimeout(saveRecoverySnapshot, delay);
+}
+async function saveRecoverySnapshot() {
+  if (!recoveryReady) return;
+  if (recoverySaving) { recoveryAgain = true; return; }
+  recoverySaving = true;
+  try {
+    const db = await openRecoveryDB();
+    const writePdf = recoveryPdfDirty, writeImages = recoveryImagesDirty;
+    const tx = db.transaction(RECOVERY_STORE, "readwrite");
+    recoveryPut(tx, recoveryState(), "state");
+    if (writePdf) recoveryPut(tx, S.pdfBytes ? { name: S.pdfName, bytes: S.pdfBytes } : null, "pdf");
+    if (writeImages) recoveryPut(tx, Object.fromEntries([...imageStore].map(([id, rec]) => [id, rec.dataURL])), "images");
+    await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+    db.close();
+    if (writePdf) recoveryPdfDirty = false;
+    if (writeImages) recoveryImagesDirty = false;
+  } catch (err) {
+    console.warn("自動復元データの保存に失敗しました", err);
+  } finally {
+    recoverySaving = false;
+    if (recoveryAgain) { recoveryAgain = false; scheduleRecoverySave(0); }
+  }
+}
+async function restoreRecoverySnapshot() {
+  try {
+    const db = await openRecoveryDB();
+    const [saved, savedPdf, savedImages] = await Promise.all([
+      recoveryGet(db, "state"), recoveryGet(db, "pdf"), recoveryGet(db, "images")
+    ]);
+    db.close();
+    if (!saved || saved.version !== 1) return false;
+    if (saved.hasPdf && savedPdf?.bytes && HAS_PDFJS) {
+      const bytes = savedPdf.bytes instanceof ArrayBuffer ? savedPdf.bytes : savedPdf.bytes.buffer;
+      S.pdfBytes = bytes.slice(0); S.pdfName = savedPdf.name || saved.pdfName || "presentation.pdf";
+      S.doc = await pdfjsLib.getDocument({
+        data: bytes.slice(0),
+        standardFontDataUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/",
+      }).promise;
+      S.pdfPages = S.doc.numPages;
+    } else {
+      S.doc = null; S.pdfBytes = null; S.pdfPages = 0;
+    }
+    S.layers = cloneJSON(saved.layers || {});
+    S.draftLayers = cloneJSON(saved.draftLayers || {});
+    S.memoLayers = cloneJSON(saved.memoLayers || {});
+    ensureDraftIds(S.draftLayers); ensureDraftIds(S.memoLayers);
+    S.wbPages = Math.max(1, saved.wbPages || 1); S.bbPages = Math.max(1, saved.bbPages || 1);
+    S.pdfPage = Math.max(1, Math.min(saved.pdfPage || 1, S.pdfPages || 1));
+    S.wbPage = Math.max(1, Math.min(saved.wbPage || 1, S.wbPages));
+    S.bbPage = Math.max(1, Math.min(saved.bbPage || 1, S.bbPages));
+    S.mode = saved.mode === "wb" ? "wb" : (saved.mode === "bb" ? "bb" : (S.doc ? "pdf" : "wb"));
+    S.color = COLORS.includes(saved.color) ? saved.color : COLORS[0];
+    S.width = Math.min(30, Math.max(1, saved.width || 4));
+    S.textSize = Math.min(200, Math.max(8, saved.textSize || 28));
+    imageStore.clear();
+    for (const [id, dataURL] of Object.entries(savedImages || {})) registerImageWithId(id, dataURL, "operator");
+    S.sendMode = saved.tool === "send"; S.shadowMode = saved.tool === "shadow";
+    S.editMode = saved.tool === "edit"; S.textMode = saved.tool === "text"; S.laserMode = saved.tool === "laser";
+    $("drop").classList.add("hide"); $("bar").classList.remove("hidden");
+    wrap.classList.toggle("editing", S.editMode); wrap.classList.toggle("texting", S.textMode);
+    wrap.classList.toggle("lasering", S.laserMode); wrap.classList.toggle("drawing", !S.textMode && !S.laserMode);
+    document.title = S.doc ? S.pdfName.replace(/\.pdf$/i, "") : "ホワイトボード";
+    recoveryPdfDirty = recoveryImagesDirty = false;
+    await render();
+    const when = new Date(saved.savedAt || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    toast(`前回の状態を復元しました（${when}）`);
+    return true;
+  } catch (err) {
+    console.warn("前回状態の復元に失敗しました", err);
+    return false;
+  }
+}
+
+/* ---------- レーザーポインター制御 ---------- */
+let laserPts = [];
+/* iPad Apple Pencilのホバー（触れずに近づけた状態）位置。触れずに指し示すためのカーソルで、
+   モードによらず常時表示し、更新が途切れたら自動で消える */
+let hoverPos = null, hoverKind = null, hoverMsgAt = 0;
+/* 道具のアイコン（カーソル）。Zoomの画面共有ではOSのカーソルが写らないことがあるため、
+   キャンバスに直接描いて確実に受講者へ見えるようにする。 */
+const SHAPE_GLYPH = { free: "〜", line: "／", rect: "□", ellipse: "○", arrow: "→" };
+function drawPencilCursor(ctx, x, y, col, lineW, kind = "free") {
+  const ang = -Math.PI * 0.25;                 // 右手で持った時の自然な向き（先端が左下）
+  const dx = Math.cos(ang), dy = Math.sin(ang);
+  const nx = -dy, ny = dx;
+  const halfW = 6.5, tipLen = 13, bodyLen = 38;
+  const P = (t, s) => ({ x: x + dx * t + nx * s, y: y + dy * t + ny * s });
+  ctx.save();
+  ctx.lineJoin = "round"; ctx.lineCap = "round";
+  // 芯（現在の色）
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  const t1 = P(tipLen, halfW), t2 = P(tipLen, -halfW);
+  ctx.lineTo(t1.x, t1.y); ctx.lineTo(t2.x, t2.y); ctx.closePath();
+  ctx.fillStyle = col; ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = 1.2; ctx.stroke();
+  // 持ち手
+  const b1 = P(tipLen, halfW), b2 = P(tipLen, -halfW);
+  const b3 = P(bodyLen, -halfW), b4 = P(bodyLen, halfW);
+  ctx.beginPath();
+  ctx.moveTo(b1.x, b1.y); ctx.lineTo(b4.x, b4.y); ctx.lineTo(b3.x, b3.y); ctx.lineTo(b2.x, b2.y);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(250,250,250,.95)"; ctx.fill();
+  ctx.strokeStyle = "rgba(0,0,0,.55)"; ctx.lineWidth = 1.2; ctx.stroke();
+  // 描かれる線の太さをそのまま円で示す
+  ctx.beginPath();
+  ctx.arc(x, y, Math.max(1.5, lineW / 2), 0, Math.PI * 2);
+  ctx.fillStyle = col; ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = 1; ctx.stroke();
+  // 修飾キーで一時変更された図形を、鉛筆に付いたバッジで明示する
+  const bx = x + 27, by = y - 27;
+  ctx.beginPath(); ctx.arc(bx, by, 13, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(18,18,22,.92)"; ctx.fill();
+  ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = "#fff"; ctx.font = 'bold 17px "Segoe UI Symbol", sans-serif';
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(SHAPE_GLYPH[kind] || SHAPE_GLYPH.free, bx, by + 1);
+  ctx.restore();
+}
+
+function drawModeCursor(ctx, x, y, tool) {
+  ctx.save(); ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.lineWidth = 2;
+  if (tool === "edit") {
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 5, y + 25); ctx.lineTo(x + 12, y + 17);
+    ctx.lineTo(x + 21, y + 27); ctx.lineTo(x + 27, y + 21); ctx.lineTo(x + 17, y + 12); ctx.lineTo(x + 25, y + 6); ctx.closePath();
+    ctx.fillStyle = "#fff"; ctx.strokeStyle = "#2563eb"; ctx.fill(); ctx.stroke();
+  } else if (tool === "send") {
+    ctx.strokeStyle = "#7c3aed"; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x + 13, y + 30); ctx.lineTo(x + 13, y + 5); ctx.stroke();
+    ctx.fillStyle = "#7c3aed"; ctx.beginPath(); ctx.moveTo(x + 13, y); ctx.lineTo(x + 2, y + 13); ctx.lineTo(x + 24, y + 13); ctx.closePath(); ctx.fill();
+  } else {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(-.55); ctx.fillStyle = tool === "shadow" ? "#8b5cf6" : "#f8fafc";
+    ctx.strokeStyle = tool === "shadow" ? "#5b21b6" : "#dc2626";
+    ctx.fillRect(0, -7, 29, 14); ctx.strokeRect(0, -7, 29, 14);
+    ctx.beginPath(); ctx.moveTo(17, -7); ctx.lineTo(17, 7); ctx.stroke();
+    ctx.restore();
+  }
+  const glyph = { edit:"↖", send:"↑", eraser:"⌫", rangeEraser:"▣", shadow:"S" }[tool] || "⌫";
+  const bx = x + 31, by = y - 19;
+  ctx.beginPath(); ctx.arc(bx, by, 13, 0, Math.PI * 2); ctx.fillStyle = "rgba(18,18,22,.94)"; ctx.fill();
+  ctx.strokeStyle = tool === "send" ? "#a78bfa" : tool === "edit" ? "#60a5fa" : "#f87171"; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = "#fff"; ctx.font = 'bold 17px "Segoe UI Symbol", sans-serif'; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(glyph, bx, by + 1);
+  ctx.restore();
+}
+
+function activeWindowsShape() {
+  if (S.tab) return "ellipse";
+  if (modState.ctrl && modState.shift) return "arrow";
+  if (modState.ctrl) return "rect";
+  if (modState.shift) return "line";
+  if (modState.alt) return "ellipse";
+  return "free";
+}
+
+function drawHighlighterCursor(ctx, x, y) {
+  const ang = -Math.PI * 0.25;                 // 鉛筆と同じ向きに揃える
+  const dx = Math.cos(ang), dy = Math.sin(ang);
+  const nx = -dy, ny = dx;
+  const halfW = 9, tipLen = 15, bodyLen = 40;
+  const P = (t, s) => ({ x: x + dx * t + nx * s, y: y + dy * t + ny * s });
+  ctx.save();
+  ctx.lineJoin = "round"; ctx.lineCap = "round";
+  // 平たいチゼル先端
+  const c1 = P(0, halfW * 0.7), c2 = P(0, -halfW * 0.7);
+  const c3 = P(tipLen, -halfW), c4 = P(tipLen, halfW);
+  ctx.beginPath();
+  ctx.moveTo(c1.x, c1.y); ctx.lineTo(c4.x, c4.y); ctx.lineTo(c3.x, c3.y); ctx.lineTo(c2.x, c2.y);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(255,235,60,.95)"; ctx.fill();
+  ctx.strokeStyle = "rgba(0,0,0,.5)"; ctx.lineWidth = 1.2; ctx.stroke();
+  // 本体
+  const b1 = P(tipLen, halfW), b2 = P(tipLen, -halfW);
+  const b3 = P(bodyLen, -halfW), b4 = P(bodyLen, halfW);
+  ctx.beginPath();
+  ctx.moveTo(b1.x, b1.y); ctx.lineTo(b4.x, b4.y); ctx.lineTo(b3.x, b3.y); ctx.lineTo(b2.x, b2.y);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(255,45,45,.95)"; ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.restore();
+}
+
+function animateLaser() {
+  requestAnimationFrame(animateLaser);
+  const now = performance.now();
+  // 300ms 経過した軌跡を消去
+  laserPts = laserPts.filter(pt => now - pt.t < 300);
+
+  lctx.clearRect(0, 0, laserC.width, laserC.height);
+  // 軌跡はドラッグ中に溜まった分だけ描く（ただ動かしただけでは残らない）
+  if (laserPts.length > 1) {
+    lctx.save();
+    lctx.lineCap = "round"; lctx.lineJoin = "round";
+    lctx.shadowColor = "#ff2d2d"; lctx.shadowBlur = 12;
+    lctx.beginPath();
+    lctx.moveTo(laserPts[0].x, laserPts[0].y);
+    for (let i = 1; i < laserPts.length; i++) lctx.lineTo(laserPts[i].x, laserPts[i].y);
+    lctx.strokeStyle = "rgba(255, 45, 45, 0.4)";
+    lctx.lineWidth = 12;
+    lctx.stroke();
+    lctx.restore();
+  }
+
+  /* 道具のアイコンを出す位置。iPadから位置が届いていればそれを優先し、
+     届かなくなったらWindowsのマウス位置に戻す。 */
+  const remoteFresh = hoverPos && now - hoverMsgAt < 600;
+  const at = remoteFresh ? hoverPos : S.mousePos;
+  hctx.clearRect(0, 0, hoverC.width, hoverC.height);
+  if (at && !S.textMode) {
+    if (S.laserMode) drawHighlighterCursor(hctx, at.x, at.y);
+    else if (S.sendMode) drawModeCursor(hctx, at.x, at.y, "send");
+    else if (S.editMode) drawModeCursor(hctx, at.x, at.y, "edit");
+    else if (S.erasing) drawModeCursor(hctx, at.x, at.y, S.rectErase ? "rangeEraser" : "eraser");
+    else if (S.shadowMode) drawModeCursor(hctx, at.x, at.y, "shadow");
+    else drawPencilCursor(hctx, at.x, at.y, S.color, S.width,
+                          remoteFresh && hoverKind ? hoverKind : activeWindowsShape());
+  }
+}
+requestAnimationFrame(animateLaser);
+
+/* ---------- ページ / レイヤー ---------- */
+const curPage  = () => S.mode === "pdf" ? S.pdfPage  : S.mode === "wb" ? S.wbPage  : S.bbPage;
+const curTotal = () => S.mode === "pdf" ? S.pdfPages : S.mode === "wb" ? S.wbPages : S.bbPages;
+const layerKey = () => `${S.mode}:${curPage()}`;
+const objs = () => (S.layers[layerKey()] ||= []);
+const draftObjs = () => S.draftLayers[layerKey()] || [];
+const memoObjs = () => S.memoLayers[layerKey()] || [];
+
+/* ---------- iPadリモート連携（同一LAN内の server.js 経由・外部サーバー不要） ----------
+   プレゼン画面が複数繋がると互いの状態を送り合って表示が壊れるため、
+   自分の識別子(PID)と起動時刻(BORN)を状態に載せ、後から開いた画面を優先する。
+   負けた画面は「待機中」になり、送信も遠隔操作の受け付けも止める。 */
+const PID = Math.random().toString(36).slice(2);
+let BORN = Date.now();
+let passive = false, lastRivalAt = 0;
+
+/* 操作中の画面は生存を知らせ続ける。これが無いと待機側が「相手は閉じた」と誤判定して
+   復帰してしまい、2つの画面が同時に操作権を持つ状態に戻ってしまう。 */
+setInterval(() => {
+  if (passive || !ws || ws.readyState !== 1) return;
+  ws.send(JSON.stringify({ t: "alive", pid: PID, born: BORN }));
+}, 2000);
+
+/* 操作権を持つ画面が閉じられたら、待機側が自動で操作を引き継ぐ。
+   これが無いと相手を閉じた瞬間にどの画面も操作できなくなる。 */
+setInterval(() => {
+  if (!passive || Date.now() - lastRivalAt < 6000) return;
+  setPassive(false);
+  toast("他のプレゼン画面が閉じられたため操作を再開します");
+  broadcastBG(); broadcastState();
+}, 2000);
+
+/* 別のプレゼン画面の存在を知った時の調停。後から開かれた方を優先する。 */
+function handlePresence(rivalBorn) {
+  lastRivalAt = Date.now();
+  if ((rivalBorn || 0) > BORN) {
+    if (!passive) { setPassive(true); toast("別のプレゼン画面が開かれたため待機します"); }
+  } else if (passive) {
+    setPassive(false);                 // 相手の方が古い＝こちらが操作を続ける
+  }
+}
+
+function setPassive(on) {
+  passive = on;
+  $("conflict").classList.toggle("show", on);
+}
+function takeOver() {
+  BORN = Date.now();
+  setPassive(false);
+  broadcastBG(); broadcastState();
+  toast("この画面で操作します");
+}
+
+let ws = null, wsRetryTimer = null, remoteConnected = false;
+function connectWS() {
+  // 配信元と同じポートに繋ぐ（PORTを変えて起動しても追従できるよう固定値にしない）
+  try { ws = new WebSocket(`ws://${location.host || "localhost:8787"}`); }
+  catch (e) { scheduleWSRetry(); return; }
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ t: "hello", role: "studio" }));
+    remoteConnected = true; updateUI(); broadcastBG(); broadcastState();
+    broadcastMods(true);                 // 再接続時に解除状態を含め必ず同期する
+  };
+  ws.onclose = () => { remoteConnected = false; lastMods = ""; updateUI(); scheduleWSRetry(); };
+  ws.onerror = () => {};
+  ws.onmessage = e => { try { handleRemoteMessage(JSON.parse(e.data)); } catch (err) { console.error("handleRemoteMessage error", err); } };
+}
+function scheduleWSRetry() { clearTimeout(wsRetryTimer); wsRetryTimer = setTimeout(connectWS, 2000); }
+
+let stateDebounce = null;
+let objectSeq = 0;
+function ensureObjectIds(list) {
+  for (const o of list) if (!o.oid) o.oid = `o-${Date.now().toString(36)}-${++objectSeq}`;
+}
+let lastCursorSent = 0, lastStudioLiveSent = 0;
+function studioTool() {
+  if (S.sendMode) return "send";
+  if (S.editMode) return "edit";
+  if (S.textMode) return "text";
+  if (S.laserMode) return "laser";
+  if (S.erasing) return S.rectErase ? "rangeEraser" : "eraser";
+  if (S.shadowMode) return "shadow";
+  return activeWindowsShape();
+}
+function broadcastCursor(p, visible = true) {
+  if (passive || !ws || ws.readyState !== 1 || !S.w) return;
+  const now = performance.now(); if (visible && now - lastCursorSent < 30) return;
+  lastCursorSent = now;
+  ws.send(JSON.stringify({ t: "cursor", origin: "windows", visible,
+    x: visible ? p.x / S.w : 0, y: visible ? p.y / S.h : 0,
+    tool: studioTool(), color: S.color, width: S.width }));
+}
+function broadcastStudioLive(kind, a, b, path) {
+  if (passive || !ws || ws.readyState !== 1) return;
+  const now = performance.now(); if (now - lastStudioLiveSent < 40) return;
+  lastStudioLiveSent = now;
+  if (kind === "free") ws.send(JSON.stringify({ t: "live", origin: "windows", kind, pts: path.map(toN), color: S.color, width: S.width }));
+  else ws.send(JSON.stringify({ t: "live", origin: "windows", kind, a: toN(a), b: toN(b), color: S.color, width: S.width }));
+}
+function broadcastState() {
+  scheduleRecoverySave();
+  if (passive || !ws || ws.readyState !== 1) return;
+  clearTimeout(stateDebounce);
+  stateDebounce = setTimeout(() => {
+    if (!ws || ws.readyState !== 1) return;
+    const live = objs();
+    ensureObjectIds(live); ensureObjectIds(draftObjs()); ensureObjectIds(memoObjs());
+    ws.send(JSON.stringify({
+      t: "state", mode: curModeName(), sendMode: S.sendMode, board: S.mode, page: curPage(), total: curTotal(),
+      color: S.color, width: S.width, textSize: S.textSize,
+      mods: { shift: modState.shift, ctrl: modState.ctrl, alt: modState.alt, tab: S.tab },
+      objs: live.filter(o => !o.shadow), drafts: draftObjs(),
+      memos: [...memoObjs(), ...live.filter(o => o.shadow)],
+      stageW: S.w, build: BUILD,
+      pid: PID, born: BORN,
+    }));
+  }, 30);
+}
+
+/* 背景画像は1枚あたり数百KBある。ページ送りや白板切替を連打すると回線が詰まるので
+   送信は少し待って最後の1枚だけにする。ただし「絵の取り込み」は呼ばれた時点で即座に行う。
+   遅らせて撮ると、次の再描画でキャンバスが消去された瞬間を拾って真っ白な背景を送ってしまう。 */
+let bgDebounce = null, bgPending = null;
+function broadcastBG() {
+  if (passive || !ws || ws.readyState !== 1 || !S.w) return;
+  // 再描画中はキャンバスが消去済みで真っ白。描き終わりに render() が改めて呼ぶので今は撮らない
+  if (rendering) return;
+  const snap = document.createElement("canvas");
+  snap.width = pdfC.width; snap.height = pdfC.height;
+  snap.getContext("2d").drawImage(pdfC, 0, 0);
+  bgPending = { snap, w: S.w, h: S.h };
+  clearTimeout(bgDebounce);
+  bgDebounce = setTimeout(sendBGNow, 120);
+}
+function sendBGNow() {
+  if (passive || !ws || ws.readyState !== 1 || !bgPending) return;
+  const { snap, w, h } = bgPending;
+  bgPending = null;
+  snap.toBlob(blob => {
+    if (!blob) return;
+    const reader = new FileReader();
+    reader.onload = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: "bg", dataURL: reader.result, w, h })); };
+    reader.readAsDataURL(blob);
+  }, "image/jpeg", 0.72);
+}
+
+function handleRemoteMessage(msg) {
+  /* 他のプレゼン画面からの状態通知。後から開かれた方（bornが新しい方）を優先し、
+     古い方は待機に回って送信を止める。これをしないと両者がiPadを奪い合う。 */
+  if (msg.t === "alive" && msg.pid !== PID) { handlePresence(msg.born); return; }
+  if (msg.t === "state" && msg.pid && msg.pid !== PID) {
+    const wasPassive = passive;
+    handlePresence(msg.born);
+    if (!passive && !wasPassive) broadcastState();   // 自分が新しいことを相手に伝える
+    return;
+  }
+  if (passive) return;              // 待機中は遠隔操作を受け付けない（二重反映を防ぐ）
+
+  if (msg.t === "cmd") {
+    const cmd = msg.cmd;
+    if (cmd === "mode") {
+      if (msg.value === "draw")  setDrawMode();
+      if (msg.value === "text")  { commitText(); setLaserMode(false); setTextMode(true); }
+      if (msg.value === "laser") { commitText(); setTextMode(false); setLaserMode(true); }
+      if (msg.value === "edit")  setEditMode(true);
+    } else if (cmd === "width")     setWidth(S.width + msg.delta);
+    else if (cmd === "textSize")    changeTextSize(msg.delta);
+    else if (cmd === "color")       msg.value ? setColor(msg.value) : cycleColor(msg.delta);
+    else if (cmd === "undo")        undo();
+    else if (cmd === "clear")       clearPage();
+    else if (cmd === "page")        goPage(curPage() + msg.delta);
+    else if (cmd === "addPage")     addPage();
+    else if (cmd === "save")        savePNG();
+    else if (cmd === "toggleBar")   toggleBar();
+    else if (cmd === "board")       setMode(msg.value);
+    broadcastState();
+    return;
+  }
+  if (msg.t === "replayMode") {
+    S.sendMode = !!msg.on; updateUI(); broadcastState(); return;
+  }
+  /* iPadで描いている最中のプレビュー。kindが free 以外なら図形として描く */
+  if (msg.t === "live") {
+    clearCtx(vctx, preC);
+    vctx.save();
+    vctx.strokeStyle = msg.color; vctx.fillStyle = msg.color; vctx.lineWidth = msg.width;
+    vctx.lineCap = "round"; vctx.lineJoin = "round";
+    if ((!msg.kind || msg.kind === "free") && msg.pts && msg.pts.length > 1) {
+      const pts = msg.pts.map(toP);
+      vctx.beginPath(); vctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) vctx.lineTo(pts[i].x, pts[i].y);
+      vctx.stroke();
+    } else if (msg.a && msg.b) {
+      drawShapePath(vctx, msg.kind, toP(msg.a), toP(msg.b), msg.width);
+    }
+    vctx.restore();
+    return;
+  }
+  /* iPadの消しゴム。なぞった座標に当たった図形を消す */
+  if (msg.t === "erase") {
+    if (!msg.pts || !msg.pts.length) return;
+    pushUndo();
+    let any = false;
+    for (const n of msg.pts) if (eraseAt(toP(n))) any = true;
+    if (any) { redraw(); broadcastState(); } else S.undo.pop();
+    return;
+  }
+  /* iPadの範囲消しゴム。枠内へ完全に入ったオブジェクトをまとめて消す。 */
+  if (msg.t === "eraseBox") {
+    if (!msg.a || !msg.b) return;
+    const a = toP(msg.a), b = toP(msg.b);
+    const box = { x1: Math.min(a.x, b.x), y1: Math.min(a.y, b.y),
+                  x2: Math.max(a.x, b.x), y2: Math.max(a.y, b.y) };
+    if (box.x2 - box.x1 < 4 || box.y2 - box.y1 < 4) return;
+    const list = objs();
+    const kept = list.filter(o => !insideBox(o, box));
+    if (kept.length === list.length) return;
+    pushUndo();
+    S.layers[layerKey()] = kept;
+    redraw(); broadcastState();
+    toast(`${list.length - kept.length}個を範囲消去しました`);
+    return;
+  }
+  if (msg.t === "transformImage") {
+    const o = objs().find(x => x.type === "image" && x.imgId === msg.imgId);
+    if (!o || !msg.a || !msg.b) return;
+    if (msg.phase === "start") pushUndo();
+    o.a = { x: Math.max(0, Math.min(1, msg.a.x)), y: Math.max(0, Math.min(1, msg.a.y)) };
+    o.b = { x: Math.max(0, Math.min(1, msg.b.x)), y: Math.max(0, Math.min(1, msg.b.y)) };
+    if (o.b.x - o.a.x < 24 / S.w) o.b.x = Math.min(1, o.a.x + 24 / S.w);
+    if (o.b.y - o.a.y < 24 / S.h) o.b.y = Math.min(1, o.a.y + 24 / S.h);
+    redraw(); broadcastState();
+    return;
+  }
+  if (msg.t === "transformObjects") {
+    if (!Array.isArray(msg.items) || !msg.items.length) return;
+    if (msg.phase === "start") pushUndo();
+    const list=objs();
+    for(const incoming of msg.items){const target=list.find(o=>o.oid===incoming.oid);if(!target)continue;for(const k of Object.keys(target))delete target[k];Object.assign(target,incoming)}
+    redraw();broadcastState();return;
+  }
+  /* iPadで確定した図形（直線・四角・楕円・矢印） */
+  if (msg.t === "shape") {
+    clearCtx(vctx, preC);
+    if (msg.a && msg.b) {
+      pushUndo();
+      objs().push({ remoteId: msg.remoteId, type: msg.kind, color: msg.color, width: msg.width, w0: S.w, a: msg.a, b: msg.b });
+      redraw();
+    }
+    broadcastState();
+    return;
+  }
+  /* iPad側が（再）接続した時の再同期要求。Windowsは相手の再接続を検知できないため、
+     iPadから明示的に要求してもらう */
+  if (msg.t === "sync") {
+    sentImages = new Set();            // 新しく繋がった端末には画像を送り直す
+    broadcastBG(); broadcastState();
+    sendImagesFor(objs().filter(o => !o.shadow), "public");
+    sendImagesFor([...objs().filter(o => o.shadow), ...draftObjs(), ...memoObjs()], "operator");
+    return;
+  }
+  if (msg.t === "replay") {
+    enqueueDraftReplay(msg.ids || []);
+    return;
+  }
+  if (msg.t === "hover") {
+    const p = toP({ x: msg.x, y: msg.y });
+    hoverPos = p;
+    hoverKind = msg.kind || null;
+    hoverMsgAt = performance.now();
+    // プレゼン(レーザー)モード中は、ホバー位置でそのままレーザーポインターを動かす
+    if (S.laserMode) { S.mousePos = p; laserPts.push({ x: p.x, y: p.y, t: performance.now() }); }
+    return;
+  }
+  if (msg.t === "hoverEnd") {
+    hoverPos = null; hoverKind = null;
+    return;
+  }
+  /* iPadで画面に触れて指し示している位置（プレゼンモード中の1本指ドラッグ／ペン）。
+     Windows側のマウスを動かさなくてもレーザーポインターが動くようにする */
+  if (msg.t === "point") {
+    const p = toP({ x: msg.x, y: msg.y });
+    S.mousePos = p;
+    // プレゼン中は赤いレーザー、それ以外でも青いリングは出す（モード同期がずれても位置が見えるように）
+    if (S.laserMode) laserPts.push({ x: p.x, y: p.y, t: performance.now() });
+    else { hoverPos = p; hoverMsgAt = performance.now(); }
+    return;
+  }
+  if (msg.t === "stroke") {
+    clearCtx(vctx, preC);
+    if (msg.pts && msg.pts.length >= 2) {
+      pushUndo();
+      objs().push({ remoteId: msg.remoteId, type: "free", color: msg.color, width: msg.width, w0: S.w, pts: msg.pts });
+      redraw();
+    }
+    broadcastState();
+    return;
+  }
+  if (msg.t === "textobj") {
+    pushUndo();
+    const lines = msg.lines;
+    objs().push({
+      type: "text", color: msg.color, width: msg.width, w0: msg.w0 || S.w,
+      at: msg.at, size: msg.size, lines, tw: measureText(lines, msg.size),
+    });
+    redraw();
+    broadcastState();
+    return;
+  }
+}
+/* ---------- 座標変換 ---------- */
+const toN = p => ({ x: p.x / S.w, y: p.y / S.h });
+const toP = p => ({ x: p.x * S.w, y: p.y * S.h });
+const scaleOf = o => S.w / o.w0;
+
+function pos(e) {
+  const r = wrap.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+
+/* ---------- レイアウト ---------- */
+async function layout() {
+  const availW = Math.max(320, innerWidth - 40), availH = Math.max(180, innerHeight - 40);
+  if (S.doc && S.mode === "pdf") {
+    const page = await S.doc.getPage(S.pdfPage);
+    const v = page.getViewport({ scale: 1 });
+    const s = Math.min(availW / v.width, availH / v.height);
+    return { w: Math.floor(v.width * s), h: Math.floor(v.height * s) };
+  }
+  const w = Math.min(availW, Math.floor(availH * 16 / 9));
+  return { w, h: Math.floor(w * 9 / 16) };
+}
+
+function sizeCanvases(w, h) {
+  const dpr = window.devicePixelRatio || 1;
+  S.w = w; S.h = h; S.dpr = dpr;
+  wrap.style.width = w + "px"; wrap.style.height = h + "px";
+  for (const c of [pdfC, inkC, selC, preC, laserC, hoverC]) {
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+    c.style.width = w + "px"; c.style.height = h + "px";
+  }
+  for (const ctx of [pctx, ictx, vctx, lctx, hctx]) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  for (const ctx of [pctx, ictx, vctx]) {
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+  }
+}
+
+async function paintBackground(ctx, w, h) {
+  if (S.mode === "wb") { ctx.fillStyle = "#fff";     ctx.fillRect(0, 0, w, h); return; }
+  if (S.mode === "bb") { ctx.fillStyle = "#101014";  ctx.fillRect(0, 0, w, h); return; }
+  if (!S.doc)          { ctx.fillStyle = "#fff";     ctx.fillRect(0, 0, w, h); return; }
+  const page = await S.doc.getPage(S.pdfPage);
+  const base = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: (w / base.width) * S.dpr });
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w * S.dpr, h * S.dpr);
+  await page.render({ canvasContext: ctx, viewport }).promise;
+  ctx.restore();
+}
+
+let rendering = false, renderQueued = false;
+async function render() {
+  /* 再描画中に来た要求を捨てると、キャンバスを消した直後の状態で止まってしまい
+     ページ送りや白板切替を連打した時に表示が白いまま取り残される。必ずやり直す。 */
+  if (rendering) { renderQueued = true; return; }
+  rendering = true;
+  try {
+    do {
+      renderQueued = false;
+      const { w, h } = await layout();
+      sizeCanvases(w, h);
+      await paintBackground(pctx, w, h);
+      redraw();
+      updateUI();
+    } while (renderQueued);
+  } finally { rendering = false; }
+  broadcastBG();          // 描き終わってから撮る（途中で撮ると真っ白な背景を送ってしまう）
+  sendImagesFor(objs().filter(o => !o.shadow), "public");
+  sendImagesFor([...objs().filter(o => o.shadow), ...draftObjs(), ...memoObjs()], "operator");
+}
+
+/* ---------- 描画 ---------- */
+function clearCtx(ctx, c) {
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, c.width, c.height); ctx.restore();
+}
+
+function drawObject(ctx, o) {
+  const k = scaleOf(o);
+  ctx.save();
+  ctx.strokeStyle = o.shadow ? "#7c3aed" : o.color;
+  ctx.fillStyle = o.shadow ? "#7c3aed" : o.color;
+  ctx.lineWidth = o.width * k; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  if (o.shadow) { ctx.globalAlpha *= 0.68; ctx.setLineDash([6, 4]); ctx.filter = "grayscale(.25)"; }
+
+  if (o.type === "text") {
+    const size = o.size * k;
+    ctx.font = FONT(size); ctx.textBaseline = "middle";
+    const p = toP(o.at);
+    o.lines.forEach((ln, i) => ctx.fillText(ln, p.x, p.y + i * size * 1.2));
+    ctx.restore(); return;
+  }
+
+  if (o.type === "image") {
+    const rec = imageStore.get(o.imgId);
+    const a = toP(o.a), b = toP(o.b);
+    if (rec && rec.el.complete && rec.el.naturalWidth) {
+      ctx.drawImage(rec.el, a.x, a.y, b.x - a.x, b.y - a.y);
+    } else {                                   // 読み込み前は枠だけ出す
+      ctx.strokeStyle = "rgba(150,150,150,.8)"; ctx.lineWidth = 1;
+      ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+    }
+    ctx.restore(); return;
+  }
+  if (o.type === "free") {
+    const pts = o.pts.map(toP);
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.stroke();
+    ctx.restore(); return;
+  }
+  drawShapePath(ctx, o.type, toP(o.a), toP(o.b), o.width * k);
+  ctx.restore();
+}
+
+/* 図形の輪郭を描く。iPadから届いたプレビュー・確定図形でも同じ見た目にするため関数に切り出す。
+   線幅と色は呼び出し側で ctx に設定しておくこと。 */
+function drawShapePath(ctx, kind, a, b, lineW) {
+  ctx.beginPath();
+  if (kind === "line") {
+    ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  } else if (kind === "rect") {
+    ctx.rect(a.x, a.y, b.x - a.x, b.y - a.y); ctx.stroke();
+  } else if (kind === "ellipse") {
+    const rx = Math.max(0.1, Math.abs(b.x - a.x) / 2);
+    const ry = Math.max(0.1, Math.abs(b.y - a.y) / 2);
+    ctx.ellipse((a.x + b.x) / 2, (a.y + b.y) / 2,
+      rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (kind === "arrow") {
+    const tip = a, tail = b;                     // 矢じりは始点側
+    const head = Math.max(12, lineW * 4);
+    const ang = Math.atan2(tip.y - tail.y, tip.x - tail.x);
+    const back = { x: tip.x - Math.cos(ang) * head * 0.8, y: tip.y - Math.sin(ang) * head * 0.8 };
+    ctx.moveTo(tail.x, tail.y); ctx.lineTo(back.x, back.y); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(tip.x, tip.y);
+    ctx.lineTo(tip.x - Math.cos(ang - 0.42) * head, tip.y - Math.sin(ang - 0.42) * head);
+    ctx.lineTo(tip.x - Math.cos(ang + 0.42) * head, tip.y - Math.sin(ang + 0.42) * head);
+    ctx.closePath(); ctx.fill();
+  }
+}
+
+function drawThinShadowFrame(ctx, o) {
+  const r = objectBounds(o); if (!r) return;
+  const pad = 5, w = Math.max(1, r.x2 - r.x1), h = Math.max(1, r.y2 - r.y1);
+  ctx.save(); ctx.globalAlpha = .82; ctx.filter = "none"; ctx.setLineDash([]);
+  ctx.strokeStyle = "#8b5cf6"; ctx.lineWidth = 1;
+  ctx.strokeRect(r.x1 - pad, r.y1 - pad, w + pad * 2, h + pad * 2);
+  ctx.restore();
+}
+
+function redraw() {
+  clearCtx(ictx, inkC);
+  for (const o of draftObjs()) drawStudioDraftObject(ictx, o);
+  for (const o of memoObjs()) drawStudioMemoObject(ictx, o);
+  for (const o of objs()) { drawObject(ictx, o); if (o.shadow) drawThinShadowFrame(ictx, o); }
+  if (S.shadowMode) drawShadowSelection(); else if (S.editMode) drawEditSelection(); else drawImageSelection();
+}
+
+function drawStudioDraftObject(ctx, o) {
+  ctx.save();
+  ctx.globalAlpha = .42;
+  ctx.filter = "grayscale(1)";
+  ctx.setLineDash([6, 4]);
+  drawObject(ctx, { ...o, color: "#777777" });
+  ctx.restore();
+}
+
+function drawStudioMemoObject(ctx, o) {
+  ctx.save(); ctx.globalAlpha = .62; ctx.filter = "grayscale(.55)"; ctx.setLineDash([6, 4]);
+  drawObject(ctx, { ...o, color: "#75658f" }); ctx.restore();
+  drawThinShadowFrame(ctx, o);
+}
+
+/* ---------- 貼り付け画像の選択・移動・拡大縮小 ---------- */
+const IMAGE_HANDLE = 13;
+function imageBox(o) {
+  const a = toP(o.a), b = toP(o.b);
+  return { x1: Math.min(a.x, b.x), y1: Math.min(a.y, b.y),
+           x2: Math.max(a.x, b.x), y2: Math.max(a.y, b.y), a, b };
+}
+function pickImage(p) {
+  const list = objs();
+  for (let i = list.length - 1; i >= 0; i--) {
+    const o = list[i];
+    if (o.type === "image" && hits(o, p)) return o;
+  }
+  return null;
+}
+function drawImageSelection() {
+  clearCtx(sctx, selC);
+  const o = S.selectedImage;
+  if (!o || !objs().includes(o) || o.type !== "image") { S.selectedImage = null; return; }
+  const r = imageBox(o);
+  sctx.save(); sctx.strokeStyle = "#2b8cff"; sctx.fillStyle = "#fff"; sctx.lineWidth = 2;
+  sctx.setLineDash([7, 4]); sctx.strokeRect(r.x1, r.y1, r.x2 - r.x1, r.y2 - r.y1);
+  sctx.setLineDash([]); sctx.fillRect(r.x2 - IMAGE_HANDLE / 2, r.y2 - IMAGE_HANDLE / 2, IMAGE_HANDLE, IMAGE_HANDLE);
+  sctx.strokeRect(r.x2 - IMAGE_HANDLE / 2, r.y2 - IMAGE_HANDLE / 2, IMAGE_HANDLE, IMAGE_HANDLE);
+  sctx.restore();
+}
+function imageTransformMode(o, p) {
+  const r = imageBox(o);
+  if (Math.abs(p.x - r.x2) <= IMAGE_HANDLE && Math.abs(p.y - r.y2) <= IMAGE_HANDLE) return "resize";
+  if (p.x >= r.x1 && p.x <= r.x2 && p.y >= r.y1 && p.y <= r.y2) return "move";
+  return null;
+}
+function updateImageTransform(p) {
+  const t = S.imageTransform, o = t?.object;
+  if (!t || !o) return;
+  const dx = (p.x - t.start.x) / S.w, dy = (p.y - t.start.y) / S.h;
+  if (t.mode === "move") {
+    const w = t.b.x - t.a.x, h = t.b.y - t.a.y;
+    const ax = Math.max(0, Math.min(1 - w, t.a.x + dx));
+    const ay = Math.max(0, Math.min(1 - h, t.a.y + dy));
+    o.a = { x: ax, y: ay }; o.b = { x: ax + w, y: ay + h };
+  } else {
+    o.b = { x: Math.max(t.a.x + 24 / S.w, Math.min(1, t.b.x + dx)),
+            y: Math.max(t.a.y + 24 / S.h, Math.min(1, t.b.y + dy)) };
+  }
+  redraw(); broadcastState();
+}
+
+/* ---------- 全オブジェクト編集 ---------- */
+const EDIT_HANDLE = 14;
+function objectBounds(o) {
+  if (o.type === "free") {
+    const pts = (o.pts || []).map(toP); if (!pts.length) return null;
+    return { x1: Math.min(...pts.map(p => p.x)), y1: Math.min(...pts.map(p => p.y)),
+             x2: Math.max(...pts.map(p => p.x)), y2: Math.max(...pts.map(p => p.y)) };
+  }
+  if (o.type === "text") {
+    const k = scaleOf(o), at = toP(o.at), size = o.size * k;
+    return { x1: at.x, y1: at.y - size * .82, x2: at.x + (o.tw || size) * k,
+             y2: at.y + Math.max(0, (o.lines?.length || 1) - 1) * size * 1.2 + size * .28 };
+  }
+  if (o.a && o.b) {
+    const a = toP(o.a), b = toP(o.b);
+    return { x1: Math.min(a.x,b.x), y1: Math.min(a.y,b.y), x2: Math.max(a.x,b.x), y2: Math.max(a.y,b.y) };
+  }
+  return null;
+}
+function selectedBounds() {
+  const boxes = S.selectedObjects.map(objectBounds).filter(Boolean); if (!boxes.length) return null;
+  return { x1: Math.min(...boxes.map(r=>r.x1)), y1: Math.min(...boxes.map(r=>r.y1)),
+           x2: Math.max(...boxes.map(r=>r.x2)), y2: Math.max(...boxes.map(r=>r.y2)) };
+}
+function drawEditSelection() {
+  clearCtx(sctx, selC); if (!S.editMode) return;
+  const valid = S.selectedObjects.filter(o => objs().includes(o)); S.selectedObjects = valid;
+  const r = selectedBounds(); if (!r) return;
+  sctx.save(); sctx.strokeStyle="#2b8cff"; sctx.fillStyle="#fff"; sctx.lineWidth=2;
+  sctx.setLineDash([7,4]); sctx.strokeRect(r.x1,r.y1,r.x2-r.x1,r.y2-r.y1); sctx.setLineDash([]);
+  sctx.fillRect(r.x2-EDIT_HANDLE/2,r.y2-EDIT_HANDLE/2,EDIT_HANDLE,EDIT_HANDLE);
+  sctx.strokeRect(r.x2-EDIT_HANDLE/2,r.y2-EDIT_HANDLE/2,EDIT_HANDLE,EDIT_HANDLE); sctx.restore();
+}
+function editTransformMode(p) {
+  const r=selectedBounds(); if(!r)return null;
+  if(Math.abs(p.x-r.x2)<=EDIT_HANDLE&&Math.abs(p.y-r.y2)<=EDIT_HANDLE)return "resize";
+  if(p.x>=r.x1&&p.x<=r.x2&&p.y>=r.y1&&p.y<=r.y2)return "move";
+  return null;
+}
+function transformObjectFrom(original, oldBox, newBox) {
+  const out=cloneJSON(original), ow=Math.max(1,oldBox.x2-oldBox.x1), oh=Math.max(1,oldBox.y2-oldBox.y1);
+  const sx=(newBox.x2-newBox.x1)/ow, sy=(newBox.y2-newBox.y1)/oh;
+  const map=n=>{const p=toP(n);return toN({x:newBox.x1+(p.x-oldBox.x1)*sx,y:newBox.y1+(p.y-oldBox.y1)*sy})};
+  if(out.type==="free")out.pts=out.pts.map(map);
+  else if(out.type==="text"){out.at=map(out.at);out.size=Math.max(8,out.size*Math.abs(sy));out.tw=Math.max(8,(out.tw||8)*Math.abs(sx))}
+  else if(out.a&&out.b){out.a=map(out.a);out.b=map(out.b)}
+  out.width=Math.max(.5,(out.width||4)*Math.max(.25,(Math.abs(sx)+Math.abs(sy))/2));
+  return out;
+}
+function updateObjectTransform(p) {
+  const t=S.objectTransform;if(!t)return;
+  let box;
+  if(t.mode==="move"){
+    let dx=p.x-t.start.x,dy=p.y-t.start.y;
+    dx=Math.max(-t.box.x1,Math.min(S.w-t.box.x2,dx));dy=Math.max(-t.box.y1,Math.min(S.h-t.box.y2,dy));
+    box={x1:t.box.x1+dx,y1:t.box.y1+dy,x2:t.box.x2+dx,y2:t.box.y2+dy};
+  }else box={x1:t.box.x1,y1:t.box.y1,x2:Math.max(t.box.x1+24,Math.min(S.w,p.x)),y2:Math.max(t.box.y1+24,Math.min(S.h,p.y))};
+  for(let i=0;i<t.objects.length;i++)Object.assign(t.objects[i],transformObjectFrom(t.originals[i],t.box,box));
+  redraw();broadcastState();
+}
+
+/* ---------- シャドウの選択・移動・削除 ---------- */
+function shadowObjects() { return [...memoObjs(), ...objs().filter(o => o.shadow)]; }
+function pickShadow(p) {
+  const list = shadowObjects();
+  for (let i = list.length - 1; i >= 0; i--) if (hits(list[i], p)) return list[i];
+  return null;
+}
+function drawShadowSelection() {
+  clearCtx(sctx, selC); const o = S.selectedShadow;
+  if (!o || !shadowObjects().includes(o)) { S.selectedShadow = null; return; }
+  const r = objectBounds(o); if (!r) return;
+  sctx.save(); sctx.strokeStyle="#8b5cf6"; sctx.fillStyle="rgba(139,92,246,.08)"; sctx.lineWidth=2;
+  sctx.setLineDash([7,4]); sctx.strokeRect(r.x1,r.y1,r.x2-r.x1,r.y2-r.y1);
+  sctx.fillRect(r.x1,r.y1,r.x2-r.x1,r.y2-r.y1); sctx.restore();
+}
+function translatedObject(original, dx, dy) {
+  const out=cloneJSON(original), move=p=>({x:p.x+dx/S.w,y:p.y+dy/S.h});
+  if(out.type==="free")out.pts=(out.pts||[]).map(move);
+  else if(out.type==="text")out.at=move(out.at);
+  else if(out.a&&out.b){out.a=move(out.a);out.b=move(out.b)}
+  return out;
+}
+function updateShadowTransform(p) {
+  const t=S.shadowTransform;if(!t)return;
+  let dx=p.x-t.start.x,dy=p.y-t.start.y;
+  dx=Math.max(-t.box.x1,Math.min(S.w-t.box.x2,dx));dy=Math.max(-t.box.y1,Math.min(S.h-t.box.y2,dy));
+  Object.assign(t.object,translatedObject(t.original,dx,dy));redraw();broadcastState();
+}
+function deleteShadowObject(o) {
+  pushUndo();
+  S.memoLayers[layerKey()]=memoObjs().filter(x=>x!==o);
+  S.layers[layerKey()]=objs().filter(x=>x!==o);
+  S.selectedShadow=null;redraw();broadcastState();toast("シャドウを削除しました");
+}
+
+/* ---------- Windowsから下書きを送出 ---------- */
+function pickDraft(p) {
+  const list=draftObjs();
+  for(let i=list.length-1;i>=0;i--)if(hits(list[i],p))return list[i];
+  return null;
+}
+function sendDraftAt(p) {
+  const o=pickDraft(p);if(!o?.draftId)return false;
+  if(S.sendTraceIds?.has(o.draftId))return true;
+  S.sendTraceIds?.add(o.draftId);enqueueDraftReplay([o.draftId]);toast("下書きを送出しています");return true;
+}
+
+/* ---------- 当たり判定（消しゴム用） ---------- */
+function distToSeg(p, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  let t = len2 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+function hits(o, p) {
+  const k = scaleOf(o);
+  const tol = Math.max(9, ((o.width || 0) * k) / 2 + 5);
+
+  if (o.type === "image") {              // 貼り付けた画像は矩形の内側なら当たり
+    const a = toP(o.a), b = toP(o.b);
+    return p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x)
+        && p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y);
+  }
+  if (o.type === "text") {
+    const at = toP(o.at), size = o.size * k;
+    const top = at.y - size * 0.75;
+    const bottom = at.y + (o.lines.length - 1) * size * 1.2 + size * 0.75;
+    return p.x >= at.x - 6 && p.x <= at.x + o.tw * k + 6 && p.y >= top && p.y <= bottom;
+  }
+  if (o.type === "free") {
+    const pts = o.pts.map(toP);
+    for (let i = 1; i < pts.length; i++) if (distToSeg(p, pts[i - 1], pts[i]) <= tol) return true;
+    return pts.length === 1 && Math.hypot(p.x - pts[0].x, p.y - pts[0].y) <= tol;
+  }
+  const a = toP(o.a), b = toP(o.b);
+  if (o.type === "line" || o.type === "arrow") return distToSeg(p, a, b) <= tol;
+  if (o.type === "rect") {
+    const c = [{ x: a.x, y: a.y }, { x: b.x, y: a.y }, { x: b.x, y: b.y }, { x: a.x, y: b.y }];
+    for (let i = 0; i < 4; i++) if (distToSeg(p, c[i], c[(i + 1) % 4]) <= tol) return true;
+    return false;
+  }
+  if (o.type === "ellipse") {
+    const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+    const rx = Math.abs(b.x - a.x) / 2, ry = Math.abs(b.y - a.y) / 2;
+    let prev = null;
+    for (let i = 0; i <= 64; i++) {
+      const t = i / 64 * Math.PI * 2;
+      const q = { x: cx + rx * Math.cos(t), y: cy + ry * Math.sin(t) };
+      if (prev && distToSeg(p, prev, q) <= tol) return true;
+      prev = q;
+    }
+    return false;
+  }
+  return false;
+}
+
+/* 図形が指定した矩形の内側に完全に入っているか（Ctrl+右ドラッグの範囲消去用） */
+function insideBox(o, box) {
+  const inside = q => q.x >= box.x1 && q.x <= box.x2 && q.y >= box.y1 && q.y <= box.y2;
+  if (o.type === "free") return o.pts.map(toP).every(inside);
+  if (o.type === "text") {
+    const k = scaleOf(o), at = toP(o.at), size = o.size * k;
+    return inside({ x: at.x, y: at.y - size * 0.75 })
+        && inside({ x: at.x + o.tw * k, y: at.y + (o.lines.length - 1) * size * 1.2 + size * 0.75 });
+  }
+  if (o.a && o.b) return inside(toP(o.a)) && inside(toP(o.b));
+  return false;
+}
+
+function pick(p) {
+  const list = objs();
+  for (let i = list.length - 1; i >= 0; i--) if (hits(list[i], p)) return list[i];
+  return null;
+}
+
+function eraseAt(p) {
+  const list = objs();
+  const kept = list.filter(o => !hits(o, p));
+  if (kept.length === list.length) return false;
+  S.layers[layerKey()] = kept;
+  return true;
+}
+
+/* ---------- Undo ---------- */
+function pushUndo() {
+  // 編集モードは既存オブジェクトをその場で更新するため、配列だけでなく
+  // 各オブジェクトも複製しておかないと移動・拡大縮小を元に戻せない。
+  S.undo.push({ key: layerKey(), objs: cloneJSON(objs()), drafts: cloneJSON(draftObjs()), memos: cloneJSON(memoObjs()) });
+  if (S.undo.length > 60) S.undo.shift();
+}
+function undo() {
+  const last = S.undo.pop();
+  if (!last) return toast("戻せる操作がありません");
+  S.layers[last.key] = last.objs;
+  if (last.drafts) S.draftLayers[last.key] = last.drafts;
+  if (last.memos) S.memoLayers[last.key] = last.memos;
+  S.selectedShadow = null;
+  if (last.key !== layerKey()) return toast("別のページの操作を戻しました");
+  redraw();
+  broadcastState();
+}
+
+/* ---------- マウス操作 ---------- */
+wrap.addEventListener("contextmenu", e => e.preventDefault());
+document.addEventListener("contextmenu", e => {
+  if ($("drop").classList.contains("hide") && !$("bar").contains(e.target)) e.preventDefault();
+});
+
+function shapeOf(e) {
+  if (S.tab) return "ellipse";
+  if (e.ctrlKey && e.shiftKey) return "arrow";
+  if (e.ctrlKey) return "rect";
+  if (e.shiftKey) return "line";
+  if (e.altKey) return "ellipse";
+  return "free";
+}
+
+wrap.addEventListener("pointerdown", e => {
+  if (e.target === textbox) return;
+  if (e.button !== 0 && e.button !== 2) return;
+  const p = pos(e);
+
+  if (S.sendMode) {
+    if (e.button === 2) { toast("送りモード：灰色の下書きを左クリックしてください"); e.preventDefault(); return; }
+    S.sendTracing=true;S.sendTraceIds=new Set();wrap.setPointerCapture(e.pointerId);sendDraftAt(p);
+    e.preventDefault();return;
+  }
+
+  if (S.shadowMode && e.button === 2) {
+    const hit = pickShadow(p);
+    if (hit) deleteShadowObject(hit); else toast("削除するシャドウを右クリックしてください");
+    e.preventDefault(); return;
+  }
+
+  if (e.button === 0 && S.editMode) {
+    commitText();
+    const hit = pick(p);
+    if (hit) {
+      if (e.shiftKey) {
+        if (!S.selectedObjects.includes(hit)) S.selectedObjects.push(hit);
+      } else if (!S.selectedObjects.includes(hit)) S.selectedObjects = [hit];
+      redraw();
+      const mode = editTransformMode(p) || "move", box = selectedBounds();
+      wrap.setPointerCapture(e.pointerId); pushUndo();
+      S.objectTransform = { mode, start:p, box, objects:[...S.selectedObjects], originals:S.selectedObjects.map(cloneJSON) };
+    } else {
+      S.selectedObjects=[]; S.editSelecting=true; S.start=p;
+      wrap.setPointerCapture(e.pointerId); clearCtx(sctx,selC);
+    }
+    e.preventDefault(); return;
+  }
+
+  if (e.button === 0 && !S.shadowMode && !S.textMode && !S.laserMode) {
+    if (S.selectedImage) {
+      const mode = imageTransformMode(S.selectedImage, p);
+      if (mode) {
+        wrap.setPointerCapture(e.pointerId); pushUndo();
+        S.imageTransform = { object: S.selectedImage, mode, start: p,
+          a: { ...S.selectedImage.a }, b: { ...S.selectedImage.b } };
+        e.preventDefault(); return;
+      }
+    }
+    const image = pickImage(p);
+    if (image) {
+      S.selectedImage = image; drawImageSelection();
+      toast("画像を選択しました：枠内ドラッグで移動、右下□で拡大縮小");
+      e.preventDefault(); return;
+    }
+    if (S.selectedImage) { S.selectedImage = null; drawImageSelection(); }
+  }
+
+  if (e.button === 0 && S.shadowMode) {
+    commitText(); setTextMode(false); setLaserMode(false);
+    const hit = pickShadow(p);
+    if (hit) {
+      S.selectedShadow=hit; const box=objectBounds(hit); pushUndo();
+      wrap.setPointerCapture(e.pointerId); S.shadowTransform={object:hit,original:cloneJSON(hit),box,start:p};
+      redraw(); e.preventDefault(); return;
+    }
+    S.selectedShadow=null;
+    wrap.setPointerCapture(e.pointerId);
+    S.drawing = true; S.shadowSelecting = true; S.start = p;
+    e.preventDefault(); return;
+  }
+
+  // --- 右クリック（テキストモード抜け ＆ モード切替判定用） ---
+  if (e.button === 2) {
+    S.rightClickStart = p;
+
+    // 1. テキストモード中なら、テキストを確定して通常描画モードへ戻る
+    if (S.textMode) {
+      commitText();
+      setTextMode(false);
+      setLaserMode(false);
+      S.rightClickedInText = true; // pointerupでの暴発防止フラグ
+      toast("描画モード");
+      e.preventDefault(); return;
+    }
+
+    // 2. それ以外なら、右ドラッグによる消しゴム処理を開始（離した距離で単発か判定）
+    commitText();
+    wrap.setPointerCapture(e.pointerId);
+    pushUndo();
+    S.drawing = true; S.erasing = true; S.erasedAny = false;
+    // Ctrlを押しながらなら「なぞって消す」ではなく「囲んだ範囲をまとめて消す」
+    S.rectErase = e.ctrlKey ? p : null;
+    wrap.classList.add("erasing");
+    if (!S.rectErase && eraseAt(p)) { S.erasedAny = true; redraw(); }
+    e.preventDefault(); return;
+  }
+
+  // --- 左クリック ---
+  if (S.laserMode) {
+    e.preventDefault(); return; // レーザーモード中は左クリックで描画させない
+  }
+
+  if (S.textMode) {
+    commitText();
+    const hit = pick(p);
+    if (hit && hit.type === "text") editText(hit); else openText(p);
+    e.preventDefault(); return;
+  }
+  commitText();
+
+  wrap.setPointerCapture(e.pointerId);
+  S.drawing = true; S.erasing = false;
+  S.kind = shapeOf(e);
+  S.start = p; S.path = [p];
+  e.preventDefault();
+});
+
+wrap.addEventListener("dblclick", e => {
+  const hit = pick(pos(e));
+  if (hit && hit.type === "text") { commitText(); editText(hit); e.preventDefault(); }
+});
+
+wrap.addEventListener("pointermove", e => {
+  const p = pos(e);
+  S.mousePos = p;
+  broadcastCursor(p);
+
+  if (S.sendTracing) { sendDraftAt(p); return; }
+  if (S.shadowTransform) { updateShadowTransform(p); return; }
+  if (S.objectTransform) { updateObjectTransform(p); return; }
+  if (S.editSelecting) {
+    clearCtx(sctx,selC);sctx.save();sctx.strokeStyle="#2b8cff";sctx.fillStyle="rgba(43,140,255,.1)";
+    sctx.lineWidth=2;sctx.setLineDash([7,4]);sctx.strokeRect(S.start.x,S.start.y,p.x-S.start.x,p.y-S.start.y);
+    sctx.fillRect(S.start.x,S.start.y,p.x-S.start.x,p.y-S.start.y);sctx.restore();return;
+  }
+  if (S.imageTransform) { updateImageTransform(p); return; }
+
+  if (S.drawing && S.shadowSelecting) {
+    clearCtx(vctx, preC);
+    vctx.save(); vctx.strokeStyle = "rgba(124,58,237,.95)"; vctx.fillStyle = "rgba(124,58,237,.12)";
+    vctx.lineWidth = 2; vctx.setLineDash([7, 5]);
+    vctx.strokeRect(S.start.x, S.start.y, p.x - S.start.x, p.y - S.start.y);
+    vctx.fillRect(S.start.x, S.start.y, p.x - S.start.x, p.y - S.start.y);
+    vctx.restore(); return;
+  }
+
+  // レーザーの軌跡はドラッグ中だけ残す（ただ動かしただけで線が残ると画面が汚れるため）
+  if (S.laserMode && e.buttons !== 0) {
+    laserPts.push({ x: p.x, y: p.y, t: performance.now() });
+  }
+
+  if (!S.drawing) return;
+
+  if (S.erasing) {
+    if (S.rectErase) {                       // 範囲選択中は枠だけ見せて、離した時にまとめて消す
+      clearCtx(vctx, preC);
+      const a = S.rectErase;
+      vctx.save();
+      vctx.strokeStyle = "rgba(255,80,80,.95)"; vctx.lineWidth = 1.5;
+      vctx.setLineDash([6, 4]);
+      vctx.strokeRect(a.x, a.y, p.x - a.x, p.y - a.y);
+      vctx.fillStyle = "rgba(255,80,80,.12)";
+      vctx.fillRect(a.x, a.y, p.x - a.x, p.y - a.y);
+      vctx.restore();
+      return;
+    }
+    if (eraseAt(p)) { S.erasedAny = true; redraw(); }
+    return;
+  }
+  if (S.kind === "free") {
+    const prev = S.path[S.path.length - 1];
+    vctx.save();
+    vctx.strokeStyle = S.color; vctx.lineWidth = S.width;
+    vctx.lineCap = "round"; vctx.lineJoin = "round";
+    vctx.beginPath(); vctx.moveTo(prev.x, prev.y); vctx.lineTo(p.x, p.y); vctx.stroke();
+    vctx.restore();
+    S.path.push(p);
+    broadcastStudioLive("free", null, null, S.path);
+  } else {
+    clearCtx(vctx, preC);
+    drawObject(vctx, makeShape(S.kind, S.start, p));
+    broadcastStudioLive(S.kind, S.start, p, null);
+  }
+});
+
+function makeShape(kind, a, b) {
+  return { type: kind, color: S.color, width: S.width, w0: S.w, a: toN(a), b: toN(b) };
+}
+
+function endStroke(e) {
+  if (!S.drawing) return;
+  const p = pos(e);
+
+  if (S.shadowSelecting) {
+    S.drawing = false; S.shadowSelecting = false; clearCtx(vctx, preC);
+    const a = S.start;
+    const box = { x1: Math.min(a.x, p.x), y1: Math.min(a.y, p.y),
+                  x2: Math.max(a.x, p.x), y2: Math.max(a.y, p.y) };
+    if (box.x2 - box.x1 < 4 || box.y2 - box.y1 < 4) return;
+    const list = objs(), selected = list.filter(o => insideBox(o, box));
+    if (!selected.length) return toast("範囲内に図形がありません");
+    pushUndo();
+    const allShadow = selected.every(o => o.shadow);
+    const chosen = new Set(selected);
+    S.layers[layerKey()] = list.map(o => chosen.has(o) ? { ...o, shadow: !allShadow } : o);
+    redraw(); broadcastState();
+    toast(allShadow ? `${selected.length}個のシャドウを解除しました` : `${selected.length}個をiPad専用メモに指定しました`);
+    return;
+  }
+
+  if (S.erasing) {
+    S.drawing = false; S.erasing = false;
+    wrap.classList.remove("erasing");
+
+    // Ctrl+右ドラッグ＝囲んだ範囲に入っている図形をまとめて消す
+    if (S.rectErase) {
+      const a = S.rectErase; S.rectErase = null;
+      clearCtx(vctx, preC);
+      const box = { x1: Math.min(a.x, p.x), y1: Math.min(a.y, p.y),
+                    x2: Math.max(a.x, p.x), y2: Math.max(a.y, p.y) };
+      if (box.x2 - box.x1 > 4 && box.y2 - box.y1 > 4) {
+        const list = objs();
+        const kept = list.filter(o => !insideBox(o, box));
+        const removed = list.length - kept.length;
+        if (removed > 0) {
+          S.layers[layerKey()] = kept;
+          redraw(); broadcastState();
+          toast(`${removed}個を消しました`);
+        } else { S.undo.pop(); toast("範囲内に図形がありません"); }
+      } else S.undo.pop();
+      S.rightClickStart = null;
+      return;
+    }
+
+    // 単発の右クリックだった場合（移動距離が少ない＆何も消していない）
+    if (S.rightClickStart) {
+      const dist = Math.hypot(p.x - S.rightClickStart.x, p.y - S.rightClickStart.y);
+      if (dist < 5 && !S.erasedAny) {
+        S.undo.pop(); // 消しゴム用のUndo履歴を破棄
+        setLaserMode(!S.laserMode);
+        toast(S.laserMode ? "レーザーポインター" : "描画モード");
+        S.rightClickStart = null;
+        return;
+      }
+    }
+    // 普通にドラッグして消した場合
+    if (!S.erasedAny) S.undo.pop(); else broadcastState();
+    S.rightClickStart = null;
+    return;
+  }
+
+  if (S.kind === "free") {
+    if (S.path.length >= 2) {
+      pushUndo();
+      objs().push({ type: "free", color: S.color, width: S.width, w0: S.w, pts: S.path.map(toN) });
+    }
+  } else {
+    const a = S.start;
+    if (Math.hypot(p.x - a.x, p.y - a.y) > 3) { pushUndo(); objs().push(makeShape(S.kind, a, p)); }
+  }
+  clearCtx(vctx, preC);
+  S.drawing = false;
+  redraw();
+  broadcastState();
+}
+
+wrap.addEventListener("pointerup", e => {
+  if (S.sendTracing) { S.sendTracing=false;S.sendTraceIds=null;return; }
+  if (S.shadowTransform) { S.shadowTransform=null;redraw();broadcastState();return; }
+  if (S.objectTransform) {
+    S.objectTransform=null;redraw();broadcastState();return;
+  }
+  if (S.editSelecting) {
+    const p=pos(e),a=S.start;S.editSelecting=false;
+    const box={x1:Math.min(a.x,p.x),y1:Math.min(a.y,p.y),x2:Math.max(a.x,p.x),y2:Math.max(a.y,p.y)};
+    S.selectedObjects=(box.x2-box.x1>4&&box.y2-box.y1>4)?objs().filter(o=>insideBox(o,box)):[];
+    redraw();return;
+  }
+  if (S.imageTransform) {
+    S.imageTransform = null; redraw(); broadcastState();
+    return;
+  }
+  if (e.button === 2 && S.rightClickedInText) {
+    S.rightClickedInText = false; // テキストモード抜け直後のpointerupを無視
+    return;
+  }
+  endStroke(e);
+});
+wrap.addEventListener("pointercancel", e => {
+  if (S.sendTracing) { S.sendTracing=false;S.sendTraceIds=null;return; }
+  if (S.shadowTransform) { S.shadowTransform=null;redraw();broadcastState();return; }
+  if (S.objectTransform) { S.objectTransform=null;redraw();broadcastState();return; }
+  if (S.editSelecting) { S.editSelecting=false;redraw();return; }
+  if (S.imageTransform) { S.imageTransform = null; redraw(); broadcastState(); return; }
+  endStroke(e);
+});
+wrap.addEventListener("pointerleave", e => {
+  S.mousePos = null;
+  broadcastCursor({ x: 0, y: 0 }, false);
+  if (S.drawing) endStroke(e);
+});
+
+/* ---------- ホイール：ページ送り／Ctrl+ホイールでモード切替／Shift+ホイールで色 ---------- */
+const MODE_CYCLE = ["draw", "text", "laser"];
+function curModeName() { return S.editMode ? "edit" : S.textMode ? "text" : S.laserMode ? "laser" : "draw"; }
+function cycleMode(dir) {
+  const idx = (MODE_CYCLE.indexOf(curModeName()) + dir + MODE_CYCLE.length) % MODE_CYCLE.length;
+  const next = MODE_CYCLE[idx];
+  if (next === "draw")  { setTextMode(false); setLaserMode(false); toast("描画モード"); }
+  if (next === "text")  { commitText(); setLaserMode(false); setTextMode(true); toast("テキストモード"); }
+  if (next === "laser") { commitText(); setTextMode(false); setLaserMode(true); toast("プレゼンモード（レーザー）"); }
+}
+function cycleColor(dir) {
+  const idx = (COLORS.indexOf(S.color) + dir + COLORS.length) % COLORS.length;
+  setColor(COLORS[idx]);
+}
+
+let wheelLock = 0;
+wrap.addEventListener("wheel", e => {
+  e.preventDefault();
+  const dir = e.deltaY > 0 ? 1 : -1;
+  if (e.ctrlKey)  { cycleMode(dir); return; }
+  if (e.shiftKey) { cycleColor(dir); return; }
+  if (e.altKey)   {
+    if (S.textMode || textbox.style.display === "block") changeTextSize(dir < 0 ? 2 : -2);
+    else setWidth(S.width + (dir < 0 ? 1 : -1));
+    return;
+  }
+  const now = performance.now();
+  if (now < wheelLock) return;
+  wheelLock = now + 90;
+  goPage(curPage() + dir);
+}, { passive: false });
+
+/* ---------- テキスト ---------- */
+/* ---------- 貼り付け（テキスト／スクリーンショット） ----------
+   画像は数百KBになるため、毎回の状態通知に混ぜると回線が詰まる。
+   本体はここに保管し、図形側はIDだけを持つ。iPadへは新規登録時と再同期時にだけ送る。 */
+const imageStore = new Map();          // id -> { dataURL, el }
+let sentImages = new Set();            // iPadへ送信済みのID（同じ画像を何度も送らない）
+
+function registerImage(dataURL) {
+  const id = "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  registerImageWithId(id, dataURL);
+  return id;
+}
+
+function registerImageWithId(id, dataURL, audience = "public") {
+  const el = new Image();
+  el.onload = () => redraw();
+  el.src = dataURL;
+  imageStore.set(id, { dataURL, el });
+  recoveryImagesDirty = true;
+  sendImagesFor([{ type: "image", imgId: id }], audience);
+  return id;
+}
+
+function sendImagesFor(list, audience = "public") {
+  if (!ws || ws.readyState !== 1 || passive) return;
+  for (const o of list) {
+    const sentKey = `${audience}:${o.imgId}`;
+    if (o.type !== "image" || sentImages.has(sentKey)) continue;
+    const rec = imageStore.get(o.imgId);
+    if (!rec) continue;
+    sentImages.add(sentKey);
+    ws.send(JSON.stringify({ t: "img", id: o.imgId, dataURL: rec.dataURL, audience }));
+  }
+}
+
+function pasteImage(dataURL) {
+  const probe = new Image();
+  probe.onload = () => {
+    // 画面の半分程度に収まるよう縮めてから、マウス位置（無ければ中央）へ置く
+    const maxW = S.w * 0.5, maxH = S.h * 0.5;
+    const k = Math.min(maxW / probe.width, maxH / probe.height, 1);
+    const w = probe.width * k, h = probe.height * k;
+    const c = S.mousePos || { x: S.w / 2, y: S.h / 2 };
+    const a = { x: Math.max(0, c.x - w / 2), y: Math.max(0, c.y - h / 2) };
+    const b = { x: a.x + w, y: a.y + h };
+    const id = registerImage(dataURL);
+    pushUndo();
+    objs().push({ type: "image", imgId: id, w0: S.w, a: toN(a), b: toN(b) });
+    redraw();
+    broadcastState();
+    toast("画像を貼り付けました");
+  };
+  probe.src = dataURL;
+}
+
+/* ---------- 下書きデータ ----------
+   PDF自体は変更せず、同じ場所に置けるJSONサイドカーとして保存する。
+   読み込んだ下書きはWindowsのinkCanvasには描かず、state経由でiPadだけへ送る。 */
+function cloneJSON(v) { return JSON.parse(JSON.stringify(v)); }
+function ensureDraftIds(layers) {
+  let seq = 0;
+  for (const list of Object.values(layers || {})) {
+    if (!Array.isArray(list)) continue;
+    for (const o of list) if (!o.draftId) o.draftId = `d${Date.now().toString(36)}-${++seq}`;
+  }
+}
+
+function collectPackLayers() {
+  const regular = {}, memos = {};
+  const keys = new Set([...Object.keys(S.layers), ...Object.keys(S.draftLayers), ...Object.keys(S.memoLayers)]);
+  for (const key of keys) {
+    const live = S.layers[key] || [];
+    regular[key] = [...(S.draftLayers[key] || []), ...live.filter(o => !o.shadow)]
+      .map(o => { const c = cloneJSON(o); delete c.shadow; return c; });
+    memos[key] = [...(S.memoLayers[key] || []), ...live.filter(o => o.shadow)]
+      .map(o => { const c = cloneJSON(o); delete c.shadow; return c; });
+    if (!regular[key].length) delete regular[key];
+    if (!memos[key].length) delete memos[key];
+  }
+  ensureDraftIds(regular); ensureDraftIds(memos);
+  return { regular, memos };
+}
+
+async function savePresentationPack() {
+  commitText();
+  const { regular, memos } = collectPackLayers();
+  const used = new Set();
+  for (const layers of [regular, memos])
+    for (const list of Object.values(layers)) for (const o of list) if (o.type === "image") used.add(o.imgId);
+  const images = {};
+  for (const id of used) { const rec = imageStore.get(id); if (rec) images[id] = rec.dataURL; }
+  const manifest = {
+    format: "pdf-presenter-pack", version: 2, createdAt: new Date().toISOString(),
+    pdfName: S.pdfName, layers: regular, memos, images,
+    state: { mode: S.mode, wbPages: S.wbPages, bbPages: S.bbPages },
+  };
+  const enc = new TextEncoder(), magic = enc.encode("PDFPRES2"), meta = enc.encode(JSON.stringify(manifest));
+  const len = new Uint8Array(4); new DataView(len.buffer).setUint32(0, meta.length, true);
+  const raw = new Blob([magic, len, meta, S.pdfBytes || new Uint8Array(0)], { type: "application/octet-stream" });
+  let out = raw, compressed = false;
+  if (typeof CompressionStream !== "undefined") {
+    out = await new Response(raw.stream().pipeThrough(new CompressionStream("gzip"))).blob();
+    compressed = true;
+  }
+  const url = URL.createObjectURL(out), a = document.createElement("a");
+  const base = (S.pdfName || "presentation.pdf").replace(/\.pdf$/i, "");
+  a.href = url; a.download = `${base}.presentpack`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  toast(`プレゼンセットを保存しました${compressed ? "（圧縮済み）" : ""}`);
+}
+
+async function loadDraftData(file) {
+  try {
+    const data = JSON.parse(await file.text());
+    if (data.format !== "pdf-presenter-draft" || data.version !== 1 || !data.layers) {
+      throw new Error("対応していない下書き形式です");
+    }
+    const layers = cloneJSON(data.layers);
+    ensureDraftIds(layers);
+    S.draftLayers = layers;
+    for (const [id, dataURL] of Object.entries(data.images || {})) registerImageWithId(id, dataURL, "operator");
+    sentImages = new Set();
+    sendImagesFor(Object.values(S.draftLayers).flat(), "operator");
+    redraw();
+    broadcastState();
+    const count = Object.values(S.draftLayers).reduce((n, list) => n + list.length, 0);
+    toast(`下書き ${count}個をWindows・iPadへ読み込みました`);
+  } catch (err) {
+    toast("下書きを開けませんでした: " + err.message);
+  }
+}
+
+async function loadPresentationPack(file) {
+  try {
+    let raw = await file.arrayBuffer(), u8 = new Uint8Array(raw);
+    if (u8[0] === 0x1f && u8[1] === 0x8b) {
+      if (typeof DecompressionStream === "undefined") throw new Error("このブラウザーは圧縮セットの展開に対応していません");
+      raw = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+      u8 = new Uint8Array(raw);
+    }
+    if (new TextDecoder().decode(u8.slice(0, 8)) !== "PDFPRES2") throw new Error("対応していないセット形式です");
+    const metaLen = new DataView(raw, 8, 4).getUint32(0, true);
+    if (metaLen <= 0 || 12 + metaLen > u8.length) throw new Error("セットファイルが壊れています");
+    const data = JSON.parse(new TextDecoder().decode(u8.slice(12, 12 + metaLen)));
+    if (data.format !== "pdf-presenter-pack" || data.version !== 2) throw new Error("対応していないセット版です");
+    const pdfBytes = u8.slice(12 + metaLen);
+
+    S.layers = {}; S.draftLayers = {}; S.memoLayers = {}; S.undo = [];
+    S.wbPages = Math.max(1, data.state?.wbPages || 1);
+    S.bbPages = Math.max(1, data.state?.bbPages || 1);
+    S.wbPage = 1; S.bbPage = 1; S.pdfPage = 1;
+    imageStore.clear(); sentImages = new Set();
+    if (pdfBytes.length) {
+      await loadPDF(new File([pdfBytes], data.pdfName || "presentation.pdf", { type: "application/pdf" }));
+      if (data.state?.mode === "wb" || data.state?.mode === "bb") S.mode = data.state.mode;
+    } else {
+      S.doc = null; S.pdfBytes = null; S.pdfPages = 0;
+      S.mode = data.state?.mode === "bb" ? "bb" : "wb";
+      $("drop").classList.add("hide"); $("bar").classList.remove("hidden"); wrap.classList.add("drawing");
+    }
+    S.draftLayers = cloneJSON(data.layers || {}); S.memoLayers = cloneJSON(data.memos || {});
+    ensureDraftIds(S.draftLayers); ensureDraftIds(S.memoLayers);
+    for (const [id, dataURL] of Object.entries(data.images || {})) registerImageWithId(id, dataURL, "operator");
+    sentImages = new Set();
+    sendImagesFor([...Object.values(S.draftLayers).flat(), ...Object.values(S.memoLayers).flat()], "operator");
+    await render(); broadcastState();
+    const d = Object.values(S.draftLayers).reduce((n, a) => n + a.length, 0);
+    const m = Object.values(S.memoLayers).reduce((n, a) => n + a.length, 0);
+    toast(`セットを開きました：下書き${d}個・iPad専用メモ${m}個`);
+  } catch (err) {
+    toast("セットを開けませんでした: " + err.message);
+  }
+}
+
+function openProjectFile(file) {
+  if (/\.presentpack$/i.test(file.name)) return loadPresentationPack(file);
+  if (/\.present-draft\.json$/i.test(file.name) || /\.json$/i.test(file.name)) return loadDraftData(file);
+  return loadPDF(file);
+}
+
+/* ---------- 下書きの描画再生 ---------- */
+let replayQueue = [], replayBusy = false;
+function enqueueDraftReplay(ids) {
+  const wanted = new Set(ids);
+  if (!wanted.size) return;
+  const key = layerKey();
+  const found = (S.draftLayers[key] || []).filter(o => wanted.has(o.draftId));
+  if (!found.length) return;
+  replayQueue.push({ key, objects: found });
+  if (!replayBusy) processReplayQueue();
+}
+
+const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+function replayDuration(o) {
+  if (o.type === "free") return Math.min(1900, Math.max(420, (o.pts?.length || 2) * 18));
+  if (o.type === "text") return Math.min(2600, Math.max(500, (o.lines || []).join("\n").length * 55));
+  return o.type === "image" ? 500 : 700;
+}
+function replayProgressObject(o, p) {
+  if (o.type === "free") {
+    const count = Math.max(2, Math.ceil((o.pts?.length || 2) * p));
+    return { ...o, pts: (o.pts || []).slice(0, count) };
+  }
+  if (o.type === "text") {
+    const all = (o.lines || []).join("\n");
+    return { ...o, lines: all.slice(0, Math.ceil(all.length * p)).split("\n") };
+  }
+  if (o.type === "image") return { ...o, replayAlpha: p };
+  const b = { x: o.a.x + (o.b.x - o.a.x) * p, y: o.a.y + (o.b.y - o.a.y) * p };
+  return { ...o, b };
+}
+function replayCursorPoint(o) {
+  if (o.type === "free") return o.pts?.[o.pts.length - 1] || null;
+  if (o.type === "text") return o.at || null;
+  return o.b || o.a || null;
+}
+let lastReplayBroadcast = 0;
+function broadcastReplayProgress(o, p, force = false) {
+  if (passive || !ws || ws.readyState !== 1) return;
+  const now = performance.now();
+  if (!force && now - lastReplayBroadcast < 40) return;
+  lastReplayBroadcast = now;
+  const partial = replayProgressObject(o, p), at = replayCursorPoint(partial);
+  ws.send(JSON.stringify({ t: "replayLive", object: partial, cursor: at, color: o.color, width: o.width }));
+}
+function drawReplayProgress(o, p) {
+  clearCtx(vctx, preC);
+  vctx.save();
+  if (o.type === "image") vctx.globalAlpha = p;
+  drawObject(vctx, replayProgressObject(o, p));
+  vctx.restore();
+}
+async function animateDraftObject(o) {
+  const duration = replayDuration(o), start = performance.now();
+  while (true) {
+    const p = Math.min(1, (performance.now() - start) / duration);
+    drawReplayProgress(o, p);
+    broadcastReplayProgress(o, p, p >= 1);
+    if (p >= 1) break;
+    await nextFrame();
+  }
+  clearCtx(vctx, preC);
+}
+async function processReplayQueue() {
+  replayBusy = true;
+  while (replayQueue.length) {
+    const job = replayQueue.shift();
+    const existing = S.draftLayers[job.key] || [];
+    const valid = job.objects.filter(o => existing.some(x => x.draftId === o.draftId));
+    if (!valid.length) continue;
+    pushUndo();
+    for (const o of valid) {
+      sendImagesFor([o], "public");
+      await animateDraftObject(o);
+      const live = cloneJSON(o); delete live.draftId;
+      (S.layers[job.key] ||= []).push(live);
+      S.draftLayers[job.key] = (S.draftLayers[job.key] || []).filter(x => x.draftId !== o.draftId);
+      if (job.key === layerKey()) redraw();
+      broadcastState();
+      // displayが確定stateを受け取ってから次のアニメーションを始め、途中表示の消失を防ぐ
+      await new Promise(resolve => setTimeout(resolve, 45));
+    }
+  }
+  replayBusy = false;
+}
+
+addEventListener("paste", e => {
+  if (passive) return;
+  const typing = textbox.style.display === "block";
+  const items = [...(e.clipboardData?.items || [])];
+  const imgItem = items.find(i => i.type.startsWith("image/"));
+  if (imgItem) {
+    const file = imgItem.getAsFile();
+    if (!file) return;
+    e.preventDefault();
+    if (typing) { textbox.blur(); commitText(); }   // 入力中でも画像は貼れるようにする
+    const reader = new FileReader();
+    reader.onload = () => pasteImage(reader.result);
+    reader.readAsDataURL(file);
+    return;
+  }
+  if (typing) return;                    // 文字入力中の文字貼り付けはブラウザ標準に任せる
+  const text = e.clipboardData?.getData("text/plain");
+  if (text && text.trim()) {
+    e.preventDefault();
+    // テキストは必ずテキストモードで貼る
+    commitText();
+    setLaserMode(false);
+    setTextMode(true);
+    openText(S.mousePos || { x: S.w * 0.15, y: S.h * 0.2 }, text.replace(/\r\n?/g, "\n"));
+  }
+});
+
+function measureText(lines, size) {
+  ictx.save(); ictx.font = FONT(size);
+  const w = Math.max(...lines.map(l => ictx.measureText(l).width), 1);
+  ictx.restore(); return w;
+}
+
+function openText(p, seed = "", size = null) {
+  const px = size ?? S.textSize;
+  S.textSize = px;
+  textbox.style.display = "block";
+  textbox.style.left = p.x + "px";
+  textbox.style.top = (p.y - px * 0.72) + "px";
+  textbox.style.color = S.color;
+  textbox.style.font = FONT(px);
+  textbox.textContent = seed;
+  textbox.dataset.x = p.x; textbox.dataset.y = p.y; textbox.dataset.size = px;
+  setTimeout(() => {
+    textbox.focus();
+    const r = document.createRange(); r.selectNodeContents(textbox); r.collapse(false);
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  }, 0);
+}
+
+function editText(o) {
+  pushUndo();
+  S.layers[layerKey()] = objs().filter(x => x !== o);
+  redraw();
+  S.editing = true;
+  const k = scaleOf(o);
+  setColor(o.color);
+  openText(toP(o.at), o.lines.join("\n"), o.size * k);
+  setTextMode(true);
+}
+
+function commitText() {
+  if (textbox.style.display !== "block") return;
+  const raw = textbox.innerText.replace(/ /g, " ").replace(/\n+$/, "");
+  const x = +textbox.dataset.x, y = +textbox.dataset.y, size = +textbox.dataset.size;
+  textbox.style.display = "none"; textbox.textContent = "";
+  const wasEditing = S.editing; S.editing = null;
+  if (!raw.trim()) { if (!wasEditing) return; redraw(); return; }
+  const lines = raw.split("\n");
+  if (!wasEditing) pushUndo();
+  objs().push({
+    type: "text", color: S.color, width: S.width, w0: S.w,
+    at: toN({ x, y }), size, lines, tw: measureText(lines, size),
+  });
+  redraw();
+  broadcastState();
+}
+
+textbox.addEventListener("keydown", e => {
+  e.stopPropagation();
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.code === "Comma" || e.code === "Period" || e.key === "<" || e.key === ">")) {
+    changeTextSize(e.code === "Comma" || e.key === "<" ? -2 : 2); e.preventDefault(); return;
+  }
+  if (e.key === "Escape" || (e.key === "Enter" && e.ctrlKey)) {
+    e.preventDefault(); textbox.blur(); commitText(); setTextMode(false);
+  }
+});
+textbox.addEventListener("blur", commitText);
+
+/* ---------- ページ / モード ---------- */
+async function goPage(n) {
+  const total = curTotal();
+  if (S.mode === "pdf" && !S.doc) return;
+  if (n > total) {
+    if (S.mode === "pdf") return;
+    return addPage();
+  }
+  const t = Math.max(1, Math.min(n, total));
+  if (t === curPage()) return;
+  commitText();
+  if (S.mode === "pdf") S.pdfPage = t; else if (S.mode === "wb") S.wbPage = t; else S.bbPage = t;
+  await render();
+}
+
+async function addPage() {
+  if (S.mode === "pdf") return toast("PDFにはページを追加できません");
+  commitText();
+  if (S.mode === "wb") { S.wbPages++; S.wbPage = S.wbPages; }
+  else                 { S.bbPages++; S.bbPage = S.bbPages; }
+  await render();
+  toast(`新しいページ（${curPage()} / ${curTotal()}）`);
+}
+
+async function setMode(m) {
+  if (S.mode === m) m = "pdf";
+  if (m === "pdf" && !S.doc) return toast("PDFが読み込まれていません");
+  commitText();
+  S.mode = m;
+  await render();
+  toast(m === "wb" ? "ホワイトボード" : m === "bb" ? "黒板" : "PDF");
+}
+
+function clearPage() {
+  if (!objs().length) return toast("このページには何もありません");
+  pushUndo();
+  S.layers[layerKey()] = [];
+  redraw();
+  broadcastState();
+}
+
+/* ---------- PNG 保存 ---------- */
+async function savePNG() {
+  commitText();
+  const out = document.createElement("canvas");
+  out.width = pdfC.width; out.height = pdfC.height;
+  const octx = out.getContext("2d");
+  octx.drawImage(pdfC, 0, 0);
+  octx.drawImage(inkC, 0, 0);
+  const label = S.mode === "wb" ? "whiteboard" : S.mode === "bb" ? "blackboard" : "pdf-page";
+  const name = `${label}-${String(curPage()).padStart(2, "0")}.png`;
+  out.toBlob(blob => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast(`保存しました：${name}`);
+  }, "image/png");
+}
+
+let savingAll = false;
+async function saveAllPNG() {
+  if (savingAll) return;
+  savingAll = true;
+  commitText();
+  const total = curTotal();
+  toast(`全 ${total} ページを順次保存します...`);
+  const modeLabel = S.mode === "wb" ? "whiteboard" : S.mode === "bb" ? "blackboard" : "pdf";
+  const originalPage = curPage();
+
+  for (let i = 1; i <= total; i++) {
+    // ページ遷移して再描画
+    if (S.mode === "pdf") S.pdfPage = i;
+    else if (S.mode === "wb") S.wbPage = i;
+    else S.bbPage = i;
+
+    await render();
+
+    const out = document.createElement("canvas");
+    out.width = pdfC.width; out.height = pdfC.height;
+    const octx = out.getContext("2d");
+    octx.drawImage(pdfC, 0, 0);
+    octx.drawImage(inkC, 0, 0);
+    const name = `${modeLabel}-${String(i).padStart(2, "0")}.png`;
+
+    await new Promise(resolve => {
+      out.toBlob(blob => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url; a.download = name; a.click();
+        // ブラウザの連続ダウンロードブロックを避けるためのウェイト
+        setTimeout(() => { URL.revokeObjectURL(url); resolve(); }, 350);
+      }, "image/png");
+    });
+  }
+
+  // 元のページに戻す
+  if (S.mode === "pdf") S.pdfPage = originalPage;
+  else if (S.mode === "wb") S.wbPage = originalPage;
+  else S.bbPage = originalPage;
+  await render();
+
+  toast("一括保存が完了しました");
+  savingAll = false;
+}
+
+/* ---------- 設定 ---------- */
+/* Windows側で状態を変えた時もiPadへ必ず通知する。
+   通知を怠るとiPadのモード認識がずれ、ペンが描画ではなくポインター送信になってしまう。 */
+function setWidth(w) { S.width = Math.min(30, Math.max(1, w)); updateUI(); broadcastState(); }
+function changeTextSize(delta) {
+  S.textSize = Math.min(160, Math.max(12, S.textSize + delta));
+  if (textbox.style.display === "block") {
+    textbox.dataset.size = S.textSize;
+    textbox.style.font = FONT(S.textSize);
+    textbox.style.top = (+textbox.dataset.y - S.textSize * .72) + "px";
+  }
+  toast(`文字サイズ ${S.textSize}`); updateUI(); broadcastState();
+}
+function setColor(c) {
+  S.color = c;
+  if (textbox.style.display === "block") textbox.style.color = c;
+  updateUI(); broadcastState();
+}
+
+function disableSendMode() {
+  if (!S.sendMode) return;
+  S.sendMode = false;
+  if (ws && ws.readyState === 1 && !passive) ws.send(JSON.stringify({ t:"remoteMode", value:"off" }));
+}
+
+function setTextMode(on) {
+  if (on) { disableSendMode(); S.shadowMode = false; S.editMode=false; S.selectedObjects=[]; wrap.classList.remove("editing"); }
+  S.textMode = on;
+  if (on && S.laserMode) setLaserMode(false);
+  wrap.classList.toggle("texting", on);
+  wrap.classList.toggle("drawing", !on && !S.laserMode);
+  updateUI(); broadcastState();
+}
+
+function setDrawMode() {
+  commitText();
+  disableSendMode();
+  S.textMode = S.laserMode = S.editMode = S.shadowMode = false;
+  S.selectedObjects = []; S.selectedImage = null;
+  wrap.classList.remove("texting", "lasering", "editing", "erasing");
+  wrap.classList.add("drawing");
+  redraw(); updateUI(); broadcastState(); toast("描画モード");
+}
+
+function setSendMode(on) {
+  S.sendMode = on;
+  if (!on) { S.sendTracing=false; S.sendTraceIds=null; }
+  if (on) {
+    commitText(); S.textMode = S.laserMode = S.editMode = S.shadowMode = false;
+    S.selectedObjects = []; wrap.classList.remove("texting", "lasering", "editing"); wrap.classList.add("drawing"); redraw();
+  }
+  if (ws && ws.readyState === 1 && !passive) ws.send(JSON.stringify({ t:"remoteMode", value:on ? "replay" : "off" }));
+  updateUI(); broadcastState(); toast(on ? "iPad：下書き送出モード" : "iPad：下書き送出を終了");
+}
+
+function setLaserMode(on) {
+  if (on) { disableSendMode(); S.shadowMode = false; S.editMode=false; S.selectedObjects=[]; wrap.classList.remove("editing"); }
+  S.laserMode = on;
+  if (on && S.textMode) setTextMode(false);
+  wrap.classList.toggle("lasering", on);
+  wrap.classList.toggle("drawing", !on && !S.textMode);
+  updateUI(); broadcastState();
+}
+
+function setEditMode(on) {
+  commitText(); S.editMode=on; S.shadowMode=false; S.selectedImage=null;
+  if(on){disableSendMode();S.textMode=false;S.laserMode=false;toast("編集モード：クリックで選択、ドラッグで移動、右下□で拡大縮小");}
+  else S.selectedObjects=[];
+  wrap.classList.toggle("editing",on);wrap.classList.toggle("texting",S.textMode);
+  wrap.classList.toggle("lasering",S.laserMode);wrap.classList.toggle("drawing",!on&&!S.textMode&&!S.laserMode);
+  redraw();updateUI();broadcastState();
+}
+
+function setShadowMode(on) {
+  commitText();
+  S.shadowMode = on;
+  if (!on) { S.selectedShadow=null; S.shadowTransform=null; }
+  if (on) { disableSendMode(); S.textMode = false; S.laserMode = false; S.editMode=false; S.selectedObjects=[]; wrap.classList.remove("editing"); toast("シャドウ：既存はドラッグ移動・右クリック削除／空所は範囲指定"); }
+  wrap.classList.toggle("texting", S.textMode);
+  wrap.classList.toggle("lasering", S.laserMode);
+  wrap.classList.toggle("drawing", !S.textMode && !S.laserMode);
+  updateUI();
+  broadcastState();
+}
+
+/* ---------- PDF 読み込み ---------- */
+async function loadPDF(file) {
+  if (!HAS_PDFJS) return toast("PDF.jsを読み込めません（ネット接続を確認）");
+  try {
+    const buf = await file.arrayBuffer();
+    S.pdfBytes = buf.slice(0);
+    recoveryPdfDirty = true;
+    S.doc = await pdfjsLib.getDocument({
+      data: buf,
+      standardFontDataUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/",
+    }).promise;
+    S.pdfPages = S.doc.numPages; S.pdfPage = 1; S.mode = "pdf"; S.pdfName = file.name;
+    for (const k of Object.keys(S.layers)) if (k.startsWith("pdf:")) delete S.layers[k];
+    S.draftLayers = {};
+    S.memoLayers = {};
+    imageStore.clear(); recoveryImagesDirty = true; sentImages = new Set();
+    S.undo = [];
+    $("drop").classList.add("hide");
+    $("bar").classList.remove("hidden");
+    wrap.classList.add("drawing");
+    document.title = file.name.replace(/\.pdf$/i, "");
+    await render();
+    toast(`${file.name} — ${S.pdfPages}ページ`);
+  } catch (err) {
+    toast("PDFを開けませんでした: " + err.message);
+  }
+}
+
+/* ---------- UI ---------- */
+const COLOR_TIPS = [["赤","R"],["緑","G"],["青","B"],["黄","Y"],["桃","P"],["黒","X"]];
+const swWrap = $("swatches");
+COLORS.forEach((c, i) => {
+  const d = document.createElement("div");
+  d.className = "sw"; d.style.background = c; d.dataset.c = c;
+  d.dataset.tip = `${COLOR_TIPS[i][0]}  ·  ${COLOR_TIPS[i][1]}`;
+  d.onclick = () => setColor(c);
+  swWrap.appendChild(d);
+});
+
+function updateUI() {
+  const tag = S.mode === "wb" ? "白板 " : S.mode === "bb" ? "黒板 " : "";
+  $("pageInfo").textContent = (S.mode === "pdf" && !S.doc) ? "– / –"
+    : `${tag}${curPage()} / ${curTotal()}`;
+  $("wNum").textContent = S.width;
+  [...swWrap.children].forEach(d => d.classList.toggle("on", d.dataset.c === S.color));
+  $("btnWb").classList.toggle("on", S.mode === "wb");
+  $("btnText").classList.toggle("on", S.textMode);
+  $("btnDraw").classList.toggle("on", !S.textMode && !S.editMode && !S.laserMode && !S.shadowMode && !S.sendMode);
+  $("btnEdit").classList.toggle("on", S.editMode);
+  $("btnLaser").classList.toggle("on", S.laserMode);
+  $("btnSend").classList.toggle("on", S.sendMode);
+  $("btnShadow").classList.toggle("on", S.shadowMode);
+  $("btnAdd").disabled = S.mode === "pdf";
+  $("btnAdd").style.opacity = S.mode === "pdf" ? .4 : 1;
+  $("remoteDot").classList.toggle("on", remoteConnected);
+  $("remoteDot").dataset.tip = remoteConnected ? "iPad接続中" : "iPad未接続（server.jsを起動してください）";
+  broadcastState();
+}
+
+function toggleBar() {
+  if ($("bar").classList.toggle("hidden")) toast("メニューを隠しました — H で再表示");
+}
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 1700);
+}
+
+/* ---------- ファイル選択 / D&D ---------- */
+$("pick").onclick = () => $("file").click();
+$("file").onchange = e => { if (e.target.files[0]) openProjectFile(e.target.files[0]); e.target.value = ""; };
+$("wbStart").onclick = async () => {
+  $("drop").classList.add("hide"); $("bar").classList.remove("hidden");
+  wrap.classList.add("drawing"); S.mode = "wb"; await render();
+};
+
+["dragenter", "dragover"].forEach(ev =>
+  document.addEventListener(ev, e => { e.preventDefault(); $("drop").classList.add("over"); }));
+["dragleave", "drop"].forEach(ev =>
+  document.addEventListener(ev, e => { e.preventDefault(); $("drop").classList.remove("over"); }));
+document.addEventListener("drop", e => {
+  const f = [...(e.dataTransfer?.files || [])].find(f => /pdf$/i.test(f.type) || /\.(pdf|presentpack)$/i.test(f.name));
+  if (f) openProjectFile(f);
+});
+
+/* ---------- ボタン ---------- */
+$("prev").onclick = () => goPage(curPage() - 1);
+$("next").onclick = () => goPage(curPage() + 1);
+$("btnAdd").onclick = addPage;
+$("btnWb").onclick = () => setMode("wb");
+$("thin").onclick = () => setWidth(S.width - 1);
+$("thick").onclick = () => setWidth(S.width + 1);
+$("btnDraw").onclick = setDrawMode;
+$("btnText").onclick = () => setTextMode(!S.textMode);
+$("btnEdit").onclick = () => setEditMode(!S.editMode);
+$("btnLaser").onclick = () => setLaserMode(!S.laserMode);
+$("btnSend").onclick = () => setSendMode(!S.sendMode);
+$("btnClear").onclick = clearPage;
+$("btnUndo").onclick = undo;
+$("btnShadow").onclick = () => setShadowMode(!S.shadowMode);
+$("btnSave").onclick = savePNG;
+$("btnSaveAll").onclick = saveAllPNG;
+$("btnDraftSave").onclick = savePresentationPack;
+$("btnDraftLoad").onclick = () => $("draftFile").click();
+$("draftFile").onchange = e => {
+  if (e.target.files[0]) openProjectFile(e.target.files[0]);
+  e.target.value = "";
+};
+$("btnHide").onclick = toggleBar;
+$("btnHelp").onclick = () => $("help").classList.add("show");
+$("help").onclick = () => $("help").classList.remove("show");
+$("btnTakeOver").onclick = takeOver;
+
+/* 古いキャッシュのまま操作していないか判別できるよう、起動時に版数を出す */
+toast("この画面のバージョン: " + BUILD);
+
+/* ---------- キーボード ---------- */
+addEventListener("keydown", e => {
+  if (e.target === textbox) return;
+  // Alt単独でブラウザーのメニューへフォーカスが移り、keyupを失うのを防ぐ
+  if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) e.preventDefault();
+  if (e.key === "Tab") { S.tab = true; e.preventDefault(); return; }
+
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.code === "Comma" || e.code === "Period" || e.key === "<" || e.key === ">")) {
+    changeTextSize(e.code === "Comma" || e.key === "<" ? -2 : 2); e.preventDefault(); return;
+  }
+  if (e.ctrlKey || e.metaKey) {
+    const k = e.key.toLowerCase();
+    if (k === "z") { undo(); e.preventDefault(); return; }
+    if (k === "o") { $("file").click(); e.preventDefault(); return; }
+    if (k === "s") { savePNG(); e.preventDefault(); return; }
+    return;
+  }
+  if (e.altKey) return;
+
+  switch (e.key) {
+    case "ArrowRight": case "PageDown": case " ": goPage(curPage() + 1); e.preventDefault(); return;
+    case "ArrowLeft":  case "PageUp":            goPage(curPage() - 1); e.preventDefault(); return;
+    case "Home": goPage(1); return;
+    case "End":  goPage(curTotal()); return;
+    case "Escape":
+      if ($("help").classList.contains("show")) return $("help").classList.remove("show");
+      if (S.textMode) return setTextMode(false);
+      if (document.fullscreenElement) document.exitFullscreen();
+      return;
+    case "F1": $("help").classList.toggle("show"); e.preventDefault(); return;
+    case "?":  $("help").classList.toggle("show"); return;
+  }
+
+  const k = e.key.toLowerCase();
+  if (k === "1") return setLaserMode(true);
+  if (k === "2") return setDrawMode();
+  if (k === "3") return setEditMode(true);
+  if (k === "4") return setTextMode(true);
+  if (k === "5") return setSendMode(true);
+  if (k in KEYCOLOR) return setColor(COLORS[KEYCOLOR[k]]);
+  if (k === "e") return clearPage();
+  if (k === "t") return setTextMode(!S.textMode);
+  if (k === "v") return setEditMode(!S.editMode);
+  if (k === "s") return setShadowMode(!S.shadowMode);
+  if ((e.key === "Delete" || e.key === "Backspace") && S.editMode && S.selectedObjects.length) {
+    e.preventDefault();pushUndo();const selected=new Set(S.selectedObjects);S.layers[layerKey()]=objs().filter(o=>!selected.has(o));S.selectedObjects=[];redraw();broadcastState();return;
+  }
+  if (k === "w") return setMode("wb");
+  if (k === "n") return addPage();
+  if (k === "h") return toggleBar();
+  if (k === "f") return void (document.fullscreenElement
+    ? document.exitFullscreen() : document.documentElement.requestFullscreen());
+});
+addEventListener("keyup", e => { if (e.key === "Tab") S.tab = false; });
+addEventListener("blur", () => { S.tab = false; });
+
+/* ---------- 修飾キーの状態をiPadへ中継 ----------
+   iPadを手元のペンタブレットとして使う場合に、Windowsのキーボードで
+   Shift＝直線 などマウスと同じ操作ができるようにする。
+   （これらの登録は上のキー処理より後に置くこと。S.tab が更新された後の値を送るため） */
+let lastMods = "";
+function broadcastMods(force = false) {
+  const m = `${modState.shift}${modState.ctrl}${modState.alt}${S.tab}`;
+  if (!force && m === lastMods) return;
+  if (ws && ws.readyState === 1 && !passive) {
+    ws.send(JSON.stringify({ t: "mods", shift: modState.shift, ctrl: modState.ctrl,
+                             alt: modState.alt, tab: S.tab }));
+    lastMods = m;                        // 実際に送れた時だけ送信済みにする
+  }
+}
+const modState = { shift: false, ctrl: false, alt: false };
+document.addEventListener("keydown", e => {
+  modState.shift = e.getModifierState?.("Shift") ?? e.shiftKey;
+  modState.ctrl = (e.getModifierState?.("Control") ?? e.ctrlKey) || e.metaKey;
+  modState.alt = e.getModifierState?.("Alt") ?? e.altKey;
+  broadcastMods(["Shift", "Control", "Alt", "Meta"].includes(e.key));
+}, true);
+document.addEventListener("keyup", e => {
+  modState.shift = e.shiftKey; modState.ctrl = e.ctrlKey || e.metaKey; modState.alt = e.altKey;
+  broadcastMods(true);
+}, true);
+// 画面から離れた時は押しっぱなし扱いが残らないよう必ず解除する
+addEventListener("blur", () => {
+  modState.shift = modState.ctrl = modState.alt = false;
+  broadcastMods(true);
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) return;
+  modState.shift = modState.ctrl = modState.alt = false;
+  S.tab = false;
+  broadcastMods(true);
+});
+// 押下中は短い生存通知を送り、iPad側で解除通知だけを取りこぼしても次の同期に備える
+setInterval(() => {
+  if (modState.shift || modState.ctrl || modState.alt || S.tab) broadcastMods(true);
+}, 1000);
+
+/* ---------- リサイズ ---------- */
+let rt;
+addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(render, 150); });
+
+/* F5/Ctrl+Rはその場で止め、ブラウザーの再読み込みボタンやタブを閉じる操作には
+   標準の確認画面を出す。クラッシュ時は確認できないため、自動保存から復元する。 */
+addEventListener("keydown", e => {
+  if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r")) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    toast("誤操作防止：再読み込みを止めました");
+  }
+}, true);
+addEventListener("beforeunload", e => {
+  if (!$("drop").classList.contains("hide")) return;
+  scheduleRecoverySave(0);
+  e.preventDefault(); e.returnValue = "";
+});
+
+(async () => {
+  navigator.storage?.persist?.().catch(() => {});
+  await restoreRecoverySnapshot();
+  recoveryReady = true;
+  connectWS();
+  updateUI();
+})();
+})();
+</script>
+</body>
+</html>
