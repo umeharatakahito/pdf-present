@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PDF Presenter + ZoomIt風お絵描き</title>
+<title>PDF Presenter Win</title>
 <style>
   :root { --ui-bg: rgba(20,20,24,.92); }
   * { box-sizing: border-box; }
@@ -226,7 +226,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-const BUILD = "0802-o";
+const BUILD = "0802-t";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -369,7 +369,7 @@ async function restoreRecoverySnapshot() {
     $("drop").classList.add("hide"); $("bar").classList.remove("hidden");
     wrap.classList.toggle("editing", S.editMode); wrap.classList.toggle("texting", S.textMode);
     wrap.classList.toggle("lasering", S.laserMode); wrap.classList.toggle("drawing", !S.textMode && !S.laserMode);
-    document.title = S.doc ? S.pdfName.replace(/\.pdf$/i, "") : "ホワイトボード";
+    document.title = "PDF Presenter Win";
     recoveryPdfDirty = recoveryImagesDirty = false;
     await render();
     const when = new Date(saved.savedAt || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -610,13 +610,13 @@ function studioTool() {
   if (S.shadowMode) return "shadow";
   return activeWindowsShape();
 }
-function broadcastCursor(p, visible = true) {
+function broadcastCursor(p, visible = true, dragging = false) {
   if (passive || !ws || ws.readyState !== 1 || !S.w) return;
   const now = performance.now(); if (visible && now - lastCursorSent < 30) return;
   lastCursorSent = now;
   ws.send(JSON.stringify({ t: "cursor", origin: "windows", visible,
     x: visible ? p.x / S.w : 0, y: visible ? p.y / S.h : 0,
-    tool: studioTool(), color: S.color, width: S.width }));
+    tool: studioTool(), color: S.color, width: S.width, dragging }));
 }
 function broadcastStudioLive(kind, a, b, path) {
   if (passive || !ws || ws.readyState !== 1) return;
@@ -635,6 +635,7 @@ function broadcastState() {
     ensureObjectIds(live); ensureObjectIds(draftObjs()); ensureObjectIds(memoObjs());
     ws.send(JSON.stringify({
       t: "state", mode: curModeName(), sendMode: S.sendMode, board: S.mode, page: curPage(), total: curTotal(),
+      hasPdf: !!S.doc, pdfName: S.pdfName,
       color: S.color, width: S.width, textSize: S.textSize,
       mods: { shift: modState.shift, ctrl: modState.ctrl, alt: modState.alt, tab: S.tab },
       objs: live.filter(o => !o.shadow), drafts: draftObjs(),
@@ -1404,7 +1405,7 @@ wrap.addEventListener("dblclick", e => {
 wrap.addEventListener("pointermove", e => {
   const p = pos(e);
   S.mousePos = p;
-  broadcastCursor(p);
+  broadcastCursor(p, true, e.buttons !== 0);
 
   if (S.sendTracing) { sendDraftAt(p); return; }
   if (S.shadowTransform) { updateShadowTransform(p); return; }
@@ -1681,33 +1682,36 @@ function ensureDraftIds(layers) {
 }
 
 function collectPackLayers() {
-  const regular = {}, memos = {};
+  const liveLayers = {}, draftLayers = {}, memoLayers = {};
   const keys = new Set([...Object.keys(S.layers), ...Object.keys(S.draftLayers), ...Object.keys(S.memoLayers)]);
   for (const key of keys) {
     const live = S.layers[key] || [];
-    regular[key] = [...(S.draftLayers[key] || []), ...live.filter(o => !o.shadow)]
+    liveLayers[key] = live.filter(o => !o.shadow)
       .map(o => { const c = cloneJSON(o); delete c.shadow; return c; });
-    memos[key] = [...(S.memoLayers[key] || []), ...live.filter(o => o.shadow)]
+    draftLayers[key] = cloneJSON(S.draftLayers[key] || []);
+    memoLayers[key] = [...(S.memoLayers[key] || []), ...live.filter(o => o.shadow)]
       .map(o => { const c = cloneJSON(o); delete c.shadow; return c; });
-    if (!regular[key].length) delete regular[key];
-    if (!memos[key].length) delete memos[key];
+    if (!liveLayers[key].length) delete liveLayers[key];
+    if (!draftLayers[key].length) delete draftLayers[key];
+    if (!memoLayers[key].length) delete memoLayers[key];
   }
-  ensureDraftIds(regular); ensureDraftIds(memos);
-  return { regular, memos };
+  ensureDraftIds(draftLayers); ensureDraftIds(memoLayers);
+  return { liveLayers, draftLayers, memoLayers };
 }
 
 async function savePresentationPack() {
   commitText();
-  const { regular, memos } = collectPackLayers();
+  const { liveLayers, draftLayers, memoLayers } = collectPackLayers();
   const used = new Set();
-  for (const layers of [regular, memos])
+  for (const layers of [liveLayers, draftLayers, memoLayers])
     for (const list of Object.values(layers)) for (const o of list) if (o.type === "image") used.add(o.imgId);
   const images = {};
   for (const id of used) { const rec = imageStore.get(id); if (rec) images[id] = rec.dataURL; }
   const manifest = {
-    format: "pdf-presenter-pack", version: 2, createdAt: new Date().toISOString(),
-    pdfName: S.pdfName, layers: regular, memos, images,
-    state: { mode: S.mode, wbPages: S.wbPages, bbPages: S.bbPages },
+    format: "pdf-presenter-pack", version: 3, createdAt: new Date().toISOString(),
+    pdfName: S.pdfName, liveLayers, draftLayers, memoLayers, images,
+    state: { mode: S.mode, pdfPage: S.pdfPage, wbPage: S.wbPage, wbPages: S.wbPages,
+             bbPage: S.bbPage, bbPages: S.bbPages },
   };
   const enc = new TextEncoder(), magic = enc.encode("PDFPRES2"), meta = enc.encode(JSON.stringify(manifest));
   const len = new Uint8Array(4); new DataView(len.buffer).setUint32(0, meta.length, true);
@@ -1722,7 +1726,10 @@ async function savePresentationPack() {
   a.href = url; a.download = `${base}.presentpack`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
-  toast(`プレゼンセットを保存しました${compressed ? "（圧縮済み）" : ""}`);
+  const d = [liveLayers, draftLayers].reduce((n, layers) =>
+    n + Object.values(layers).reduce((m, a) => m + a.length, 0), 0);
+  const m = Object.values(memoLayers).reduce((n, a) => n + a.length, 0);
+  toast(`セット保存完了：次回の下書き${d}個・シャドウ${m}個${compressed ? "（圧縮済み）" : ""}`);
 }
 
 async function loadDraftData(file) {
@@ -1758,7 +1765,7 @@ async function loadPresentationPack(file) {
     const metaLen = new DataView(raw, 8, 4).getUint32(0, true);
     if (metaLen <= 0 || 12 + metaLen > u8.length) throw new Error("セットファイルが壊れています");
     const data = JSON.parse(new TextDecoder().decode(u8.slice(12, 12 + metaLen)));
-    if (data.format !== "pdf-presenter-pack" || data.version !== 2) throw new Error("対応していないセット版です");
+    if (data.format !== "pdf-presenter-pack" || ![2, 3].includes(data.version)) throw new Error("対応していないセット版です");
     const pdfBytes = u8.slice(12 + metaLen);
 
     S.layers = {}; S.draftLayers = {}; S.memoLayers = {}; S.undo = [];
@@ -1774,15 +1781,31 @@ async function loadPresentationPack(file) {
       S.mode = data.state?.mode === "bb" ? "bb" : "wb";
       $("drop").classList.add("hide"); $("bar").classList.remove("hidden"); wrap.classList.add("drawing");
     }
-    S.draftLayers = cloneJSON(data.layers || {}); S.memoLayers = cloneJSON(data.memos || {});
+    if (data.version === 3) {
+      // セットを開くと、前回の通常描画も既存下書きもすべて灰色下書きへ変換する
+      S.layers = {};
+      S.draftLayers = {};
+      const live = data.liveLayers || {}, drafts = data.draftLayers || {};
+      const keys = new Set([...Object.keys(live), ...Object.keys(drafts)]);
+      for (const key of keys) S.draftLayers[key] = cloneJSON([...(drafts[key] || []), ...(live[key] || [])]);
+      S.memoLayers = cloneJSON(data.memoLayers || {});
+    } else {
+      // v2は通常描画と下書きがlayersへ混在していたため、従来どおり下書きとして読み込む
+      S.layers = {};
+      S.draftLayers = cloneJSON(data.layers || {});
+      S.memoLayers = cloneJSON(data.memos || {});
+    }
     ensureDraftIds(S.draftLayers); ensureDraftIds(S.memoLayers);
     for (const [id, dataURL] of Object.entries(data.images || {})) registerImageWithId(id, dataURL, "operator");
     sentImages = new Set();
     sendImagesFor([...Object.values(S.draftLayers).flat(), ...Object.values(S.memoLayers).flat()], "operator");
+    S.pdfPage = Math.max(1, Math.min(data.state?.pdfPage || 1, S.pdfPages || 1));
+    S.wbPage = Math.max(1, Math.min(data.state?.wbPage || 1, S.wbPages));
+    S.bbPage = Math.max(1, Math.min(data.state?.bbPage || 1, S.bbPages));
     await render(); broadcastState();
     const d = Object.values(S.draftLayers).reduce((n, a) => n + a.length, 0);
     const m = Object.values(S.memoLayers).reduce((n, a) => n + a.length, 0);
-    toast(`セットを開きました：下書き${d}個・iPad専用メモ${m}個`);
+    toast(`セットを開きました：すべて下書き化 ${d}個・シャドウ${m}個`);
   } catch (err) {
     toast("セットを開けませんでした: " + err.message);
   }
@@ -1827,8 +1850,19 @@ function replayProgressObject(o, p) {
 }
 function replayCursorPoint(o) {
   if (o.type === "free") return o.pts?.[o.pts.length - 1] || null;
-  if (o.type === "text") return o.at || null;
+  if (o.type === "text") return null;
   return o.b || o.a || null;
+}
+function replayStartPoint(o) {
+  if (o.type === "free") return o.pts?.[0] || null;
+  if (o.type === "text") return o.at || null;
+  return o.a || o.b || null;
+}
+async function prepareReplayOnDisplay(o) {
+  if (passive || !ws || ws.readyState !== 1) return;
+  ws.send(JSON.stringify({ t: "replayLive", prepare: true, start: replayStartPoint(o),
+                           hideOnly: o.type === "text", duration: 180 }));
+  if (o.type !== "text") await new Promise(resolve => setTimeout(resolve, 190));
 }
 let lastReplayBroadcast = 0;
 function broadcastReplayProgress(o, p, force = false) {
@@ -1867,6 +1901,7 @@ async function processReplayQueue() {
     pushUndo();
     for (const o of valid) {
       sendImagesFor([o], "public");
+      await prepareReplayOnDisplay(o);
       await animateDraftObject(o);
       const live = cloneJSON(o); delete live.draftId;
       (S.layers[job.key] ||= []).push(live);
@@ -2180,7 +2215,7 @@ async function loadPDF(file) {
     $("drop").classList.add("hide");
     $("bar").classList.remove("hidden");
     wrap.classList.add("drawing");
-    document.title = file.name.replace(/\.pdf$/i, "");
+    document.title = "PDF Presenter Win";
     await render();
     toast(`${file.name} — ${S.pdfPages}ページ`);
   } catch (err) {
