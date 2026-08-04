@@ -22,7 +22,8 @@
   #baseCv, #cv { position: absolute; inset: 0; touch-action: none; }
   #baseCv { background: #fff; pointer-events: none; }
   #cv { background: transparent; }
-  #textbox { position: absolute; z-index: 30; outline: none; white-space: pre; min-width: 6px;
+  #textbox { position: absolute; z-index: 30; outline: 1px dashed rgba(37,99,235,.8); outline-offset: 3px;
+    white-space: pre-wrap; overflow-wrap: anywhere; min-width: 40px; min-height: 1.2em;
     line-height: 1.2; display: none; caret-color: currentColor; }
 
   /* ---- 常時表示のコントロールパネル ---- */
@@ -293,7 +294,8 @@ function drawObject(ctx, o) {
     const size = o.size * k;
     ctx.font = FONT(size); ctx.textBaseline = "middle";
     const p = toP(o.at);
-    o.lines.forEach((ln, i) => ctx.fillText(ln, p.x, p.y + i * size * 1.2));
+    const rows = o.visualRows?.length ? o.visualRows : (o.lines || []).map((text, i) => ({ text, lineIndex:i, offset:remoteTextLineOffset(o, i) }));
+    rows.forEach(row => ctx.fillText(row.text, p.x, p.y + row.offset * size * 1.2));
     ctx.restore(); return;
   }
   if (o.type === "image") {
@@ -307,6 +309,16 @@ function drawObject(ctx, o) {
   ctx.restore();
 }
 
+function remoteTextLineOffset(o, index) { return o.lineOffsets?.[index] ?? index; }
+function remoteMaxTextLineOffset(o) { return Math.max(0, ...(o.visualRows?.length ? o.visualRows.map(r => r.offset) : (o.lines || []).map((_, i) => remoteTextLineOffset(o, i)))); }
+function remoteTextLineIndexAt(o, p) {
+  const at = toP(o.at), spacing = o.size * scaleOf(o) * 1.2, target = Math.round((p.y - at.y) / spacing);
+  let best = 0, distance = Infinity;
+  const rows = o.visualRows?.length ? o.visualRows : (o.lines || []).map((_, i) => ({ lineIndex:i, offset:remoteTextLineOffset(o, i) }));
+  for (const row of rows) { const d = Math.abs(row.offset - target); if (d < distance) { best = row.lineIndex; distance = d; } }
+  return best;
+}
+
 function drawDraftObject(ctx, o) {
   ctx.save();
   ctx.globalAlpha = 0.48;
@@ -317,11 +329,16 @@ function drawDraftObject(ctx, o) {
 
 function drawMemoObject(ctx, o) {
   ctx.save();
-  ctx.globalAlpha = 0.58;
-  ctx.filter = "grayscale(.65)";
-  ctx.setLineDash([6, 4]);
-  drawObject(ctx, { ...o, color: "#75658f" });
+  if (o.type !== "text") { ctx.globalAlpha = 0.58; ctx.filter = "grayscale(.65)"; ctx.setLineDash([6, 4]); }
+  drawObject(ctx, o.type === "text" ? o : { ...o, color: "#75658f" });
   ctx.restore();
+  // シャドウは自分用メモ。文字だけを細枠で区別し、手書き・図形には枠を出さない。
+  if (o.type === "text") {
+    const p = toP(o.at), k = R.w / (o.w0 || stageW), size = o.size * k;
+    const w = Math.max(size, (o.visualWidth || o.tw || size) * k), h = Math.max(size, (remoteMaxTextLineOffset(o) + 1) * size * 1.2);
+    ctx.save(); ctx.strokeStyle = "#8b5cf6"; ctx.lineWidth = 1; ctx.setLineDash([]); ctx.globalAlpha = .82;
+    ctx.strokeRect(p.x - 5, p.y - size * .82 - 5, w + 10, h + 10); ctx.restore();
+  }
 }
 
 function selectedRemoteImage() {
@@ -382,31 +399,40 @@ function updateRemoteImageTransform(p, phase = "move") {
 /* ---------- iPad全オブジェクト編集 ---------- */
 function remoteObjectBounds(o){
   if(o.type==="free"){const pts=(o.pts||[]).map(toP);if(!pts.length)return null;return{x1:Math.min(...pts.map(p=>p.x)),y1:Math.min(...pts.map(p=>p.y)),x2:Math.max(...pts.map(p=>p.x)),y2:Math.max(...pts.map(p=>p.y))}}
-  if(o.type==="text"){const k=scaleOf(o),p=toP(o.at),s=o.size*k;return{x1:p.x,y1:p.y-s*.6,x2:p.x+(o.tw||s)*k,y2:p.y+Math.max(0,(o.lines?.length||1)-1)*s*1.2+s*.6}}
+  if(o.type==="text"){const k=scaleOf(o),p=toP(o.at),s=o.size*k,limit=o.wrapWidth||o.visualWidth||o.tw||s,box=o.boxWidthMode==="fixed"?limit:Math.min(limit,Math.max(40,o.visualWidth||o.tw||s));return{x1:p.x,y1:p.y-s*.6,x2:p.x+Math.max(s,box*k),y2:p.y+remoteMaxTextLineOffset(o)*s*1.2+s*.6}}
   if(o.a&&o.b){const a=toP(o.a),b=toP(o.b);return{x1:Math.min(a.x,b.x),y1:Math.min(a.y,b.y),x2:Math.max(a.x,b.x),y2:Math.max(a.y,b.y)}}return null;
 }
-function remoteEditObject(){return objs.find(o=>o.oid===selectedEditId)||null}
-function remoteObjectAt(p){for(let i=objs.length-1;i>=0;i--)if(draftHits(objs[i],p))return objs[i];return null}
+function remoteEditableObjects(){return [...drafts,...memos,...objs]}
+function remoteEditKey(o){return o?`${o._editLayer||"live"}:${o.oid}`:""}
+function remoteEditObject(){return remoteEditableObjects().find(o=>remoteEditKey(o)===selectedEditId)||null}
+function remoteObjectAt(p){const list=remoteEditableObjects();for(let i=list.length-1;i>=0;i--)if(draftHits(list[i],p))return list[i];return null}
 function drawRemoteEditSelection(){
   if(mode!=="edit")return;const o=remoteEditObject();if(!o){selectedEditId=null;return}const r=remoteObjectBounds(o),h=16;if(!r)return;
-  cctx.save();cctx.strokeStyle="#2b8cff";cctx.fillStyle="#fff";cctx.lineWidth=2;cctx.setLineDash([7,4]);cctx.strokeRect(r.x1,r.y1,r.x2-r.x1,r.y2-r.y1);cctx.setLineDash([]);cctx.fillRect(r.x2-h/2,r.y2-h/2,h,h);cctx.strokeRect(r.x2-h/2,r.y2-h/2,h,h);cctx.restore();
+  cctx.save();cctx.strokeStyle="#2b8cff";cctx.fillStyle="#fff";cctx.lineWidth=2;cctx.setLineDash([7,4]);cctx.strokeRect(r.x1,r.y1,r.x2-r.x1,r.y2-r.y1);cctx.setLineDash([]);
+  if(o.type==="text"){cctx.fillRect(r.x1-h/2,r.y2-h/2,h,h);cctx.strokeRect(r.x1-h/2,r.y2-h/2,h,h)}
+  cctx.fillRect(r.x2-h/2,r.y2-h/2,h,h);cctx.strokeRect(r.x2-h/2,r.y2-h/2,h,h);cctx.restore();
 }
 function transformRemoteObject(original,oldBox,newBox){
   const out=JSON.parse(JSON.stringify(original)),ow=Math.max(1,oldBox.x2-oldBox.x1),oh=Math.max(1,oldBox.y2-oldBox.y1),sx=(newBox.x2-newBox.x1)/ow,sy=(newBox.y2-newBox.y1)/oh;
   const map=n=>{const p=toP(n);return{x:(newBox.x1+(p.x-oldBox.x1)*sx)/R.w,y:(newBox.y1+(p.y-oldBox.y1)*sy)/R.h}};
-  if(out.type==="free")out.pts=out.pts.map(map);else if(out.type==="text"){out.at=map(out.at);out.size=Math.max(8,out.size*Math.abs(sy));out.tw=Math.max(8,(out.tw||8)*Math.abs(sx))}else if(out.a&&out.b){out.a=map(out.a);out.b=map(out.b)}
-  out.width=Math.max(.5,(out.width||4)*Math.max(.25,(Math.abs(sx)+Math.abs(sy))/2));return out;
+  if(out.type==="free")out.pts=out.pts.map(map);else if(out.type==="text"){
+    const p=toP(original.at);out.at={x:(newBox.x1+(p.x-oldBox.x1)*sx)/R.w,y:(newBox.y1+(p.y-oldBox.y1))/R.h};
+    out.wrapWidth=Math.max(40,(original.wrapWidth||40)*Math.abs(sx));out.boxWidthMode="fixed";out.tw=original.tw;out.size=original.size;
+    delete out.visualRows;delete out.visualRowsSignature;
+  }else if(out.a&&out.b){out.a=map(out.a);out.b=map(out.b)}
+  return out;
 }
 function startRemoteObjectEdit(p){
-  let o=remoteEditObject(),r=o&&remoteObjectBounds(o),near=r&&Math.abs(p.x-r.x2)<=20&&Math.abs(p.y-r.y2)<=20,inside=r&&p.x>=r.x1&&p.x<=r.x2&&p.y>=r.y1&&p.y<=r.y2;
-  if(!near&&!inside){o=remoteObjectAt(p);if(!o){selectedEditId=null;redraw();return false}selectedEditId=o.oid;r=remoteObjectBounds(o);near=false;redraw()}
-  remoteEditTransform={object:o,original:JSON.parse(JSON.stringify(o)),box:r,start:p,mode:near?"resize":"move"};
+  let o=remoteEditObject(),r=o&&remoteObjectBounds(o),nearLeft=o?.type==="text"&&r&&Math.abs(p.x-r.x1)<=20&&Math.abs(p.y-r.y2)<=20,near=r&&Math.abs(p.x-r.x2)<=20&&Math.abs(p.y-r.y2)<=20,inside=r&&p.x>=r.x1&&p.x<=r.x2&&p.y>=r.y1&&p.y<=r.y2;
+  if(!nearLeft&&!near&&!inside){o=remoteObjectAt(p);if(!o){selectedEditId=null;redraw();return false}selectedEditId=remoteEditKey(o);r=remoteObjectBounds(o);nearLeft=near=false;redraw()}
+  remoteEditTransform={object:o,original:JSON.parse(JSON.stringify(o)),box:r,start:p,mode:nearLeft?"resize-left":near?"resize":"move"};
   send({t:"transformObjects",phase:"start",items:[o]});return true;
 }
 function updateRemoteObjectEdit(p,phase="move"){
   const t=remoteEditTransform,o=t?.object;if(!t||!o)return;let box;
   if(t.mode==="move"){let dx=p.x-t.start.x,dy=p.y-t.start.y;dx=Math.max(-t.box.x1,Math.min(R.w-t.box.x2,dx));dy=Math.max(-t.box.y1,Math.min(R.h-t.box.y2,dy));box={x1:t.box.x1+dx,y1:t.box.y1+dy,x2:t.box.x2+dx,y2:t.box.y2+dy}}
-  else box={x1:t.box.x1,y1:t.box.y1,x2:Math.max(t.box.x1+24,Math.min(R.w,p.x)),y2:Math.max(t.box.y1+24,Math.min(R.h,p.y))};
+  else if(t.mode==="resize-left")box={x1:Math.max(0,Math.min(t.box.x2-40,p.x)),y1:t.box.y1,x2:t.box.x2,y2:t.box.y2};
+  else box={x1:t.box.x1,y1:t.box.y1,x2:Math.max(t.box.x1+40,Math.min(R.w,p.x)),y2:Math.max(t.box.y1+24,Math.min(R.h,p.y))};
   Object.assign(o,transformRemoteObject(t.original,t.box,box));baseDirty=true;redraw();const now=performance.now();if(phase!=="move"||now-lastTransformSent>35){lastTransformSent=now;send({t:"transformObjects",phase,items:[o]})}
 }
 
@@ -487,8 +513,9 @@ function drawFrame() {
   cctx.strokeStyle = color; cctx.fillStyle = color;
   cctx.lineCap = "round"; cctx.lineJoin = "round";
   if (replayOn && livePts && livePts.length > 1) {
-    cctx.strokeStyle = "rgba(30,160,255,.85)"; cctx.lineWidth = 5;
-    strokePath(cctx, livePts);
+    const a=livePts[0],b=livePts[livePts.length-1];
+    cctx.strokeStyle = "rgba(124,58,237,.95)"; cctx.fillStyle="rgba(124,58,237,.10)"; cctx.lineWidth = 2; cctx.setLineDash([7,5]);
+    cctx.strokeRect(a.x,a.y,b.x-a.x,b.y-a.y);cctx.fillRect(a.x,a.y,b.x-a.x,b.y-a.y);
   } else if (rangeEraseOn && livePts && livePts.length > 1) {
     const a = livePts[0], b = livePts[livePts.length - 1];
     cctx.strokeStyle = "rgba(255,80,80,.95)"; cctx.lineWidth = 2;
@@ -557,8 +584,13 @@ function onMessage(msg) {
       lastWinModsAt = performance.now();
       updateShapeHint(); redraw();
     }
-    page = msg.page; total = msg.total; objs = msg.objs || []; drafts = msg.drafts || []; memos = msg.memos || []; stageW = msg.stageW || stageW;
-    if(remoteEditTransform){const current=objs.find(o=>o.oid===remoteEditTransform.object.oid);if(current)remoteEditTransform.object=current}
+    page = msg.page; total = msg.total;
+    objs = (msg.objs || []).map(o => ({ ...o, _editLayer:"live" }));
+    drafts = (msg.drafts || []).map(o => ({ ...o, _editLayer:"draft" }));
+    memos = (msg.memos || []).map(o => ({ ...o, _editLayer:o._editLayer || "memo" }));
+    if (msg.stageW && msg.stageH && Math.abs(R.aspect - msg.stageW / msg.stageH) > .0001) { R.aspect = msg.stageW / msg.stageH; layout(); }
+    stageW = msg.stageW || stageW;
+    if(remoteEditTransform){const current=remoteEditableObjects().find(o=>remoteEditKey(o)===remoteEditKey(remoteEditTransform.object));if(current)remoteEditTransform.object=current}
     updateHUD(); baseDirty = true; redraw();
   } else if (msg.t === "bg") {
     /* 画像の読み込みは非同期なので、連続して届くと完了順が入れ替わり、
@@ -751,7 +783,7 @@ function draftHits(o, p) {
     return pts.length === 1 && Math.hypot(p.x - pts[0].x, p.y - pts[0].y) <= pad;
   }
   if (o.type === "text") {
-    const a = toP(o.at), w = (o.tw || 40) * k, h = Math.max(1, (o.lines || []).length) * o.size * k * 1.2;
+    const a = toP(o.at), w = (o.visualWidth || o.tw || 40) * k, h = Math.max(1, remoteMaxTextLineOffset(o) + 1) * o.size * k * 1.2;
     return p.x >= a.x - pad && p.x <= a.x + w + pad && p.y >= a.y - o.size * k - pad && p.y <= a.y + h + pad;
   }
   if (o.a && o.b) {
@@ -762,19 +794,40 @@ function draftHits(o, p) {
   }
   return false;
 }
-function draftIdsAtPoints(points) {
-  const ids = [];
-  for (const o of drafts) {
-    if (!o.draftId || !points.some(p => draftHits(o, p))) continue;
-    ids.push(o.draftId);
+function draftTargetsAtPoints(points) {
+  if (points.length > 1) {
+    const a=points[0],b=points[points.length-1], box={x1:Math.min(a.x,b.x),y1:Math.min(a.y,b.y),x2:Math.max(a.x,b.x),y2:Math.max(a.y,b.y)};
+    if (box.x2-box.x1>=12 || box.y2-box.y1>=12) {
+      return drafts.filter(o => {
+        if (!o.draftId) return false;
+        const r=remoteObjectBounds(o); return r&&r.x1>=box.x1&&r.x2<=box.x2&&r.y1>=box.y1&&r.y2<=box.y2;
+      }).sort((a,b)=>{const A=remoteObjectBounds(a),B=remoteObjectBounds(b);return(A.y1-B.y1)||(A.x1-B.x1)})
+        .map(o=>({draftId:o.draftId}));
+    }
   }
-  return ids;
+  const targets = [], seen = new Set();
+  for (const o of drafts) {
+    if (!o.draftId) continue;
+    if (o.type === "text" && o.lines?.length) {
+      for (const p of points) {
+        if (!draftHits(o, p)) continue;
+        const index = remoteTextLineIndexAt(o, p);
+        const lineId = o.lineIds?.[index];
+        const key = `${o.draftId}:${lineId || index}`;
+        if (!seen.has(key)) { seen.add(key); targets.push(lineId ? { draftId:o.draftId, lineId } : { draftId:o.draftId }); }
+      }
+    } else if (points.some(p => draftHits(o, p))) {
+      const key = `${o.draftId}:all`;
+      if (!seen.has(key)) { seen.add(key); targets.push({ draftId:o.draftId }); }
+    }
+  }
+  return targets;
 }
 function replayDraftAt(points) {
-  const ids = draftIdsAtPoints(points);
-  if (!ids.length) return toast("この位置に下書きがありません");
-  send({ t: "replay", ids });
-  toast(`${ids.length}個をWindowsへ送ります`);
+  const targets = draftTargetsAtPoints(points);
+  if (!targets.length) return toast("この位置に下書きがありません");
+  send({ t: "replay", targets });
+  toast(`${targets.length}ブロックをWindowsへ送ります`);
 }
 
 /* ---------- Apple Pencil 描画 ----------
@@ -898,17 +951,20 @@ canvas.addEventListener("dblclick", e => {
 /* ---------- テキスト入力（タップした位置に配置） ---------- */
 function openTextAt(x, y) {
   const size = textSize * (R.w / stageW);
+  const boxWidth = Math.max(40, R.w - x - 12);
   textbox.style.display = "block";
   textbox.style.left = x + "px"; textbox.style.top = (y - size * 0.72) + "px";
+  textbox.style.width = "max-content"; textbox.style.maxWidth = boxWidth + "px";
   textbox.style.color = color; textbox.style.font = FONT(size);
   textbox.textContent = "";
-  textbox.dataset.x = x; textbox.dataset.y = y; textbox.dataset.size = size;
+  textbox.dataset.x = x; textbox.dataset.y = y; textbox.dataset.size = size; textbox.dataset.wrapWidth = boxWidth;
   setTimeout(() => textbox.focus(), 30);
 }
 function commitTextbox() {
   if (textbox.style.display !== "block") return;
   const raw = textbox.innerText.replace(/\n+$/, "");
   const x = +textbox.dataset.x, y = +textbox.dataset.y, size = +textbox.dataset.size;
+  const renderedWidth = Math.min(+textbox.dataset.wrapWidth || R.w - x - 12, Math.max(40, textbox.getBoundingClientRect().width));
   textbox.style.display = "none"; textbox.textContent = "";
   if (!raw.trim()) return;
   send({
@@ -916,6 +972,7 @@ function commitTextbox() {
     at: { x: x / R.w, y: y / R.h },
     size: size * (stageW / R.w),                 // Windows基準の絶対サイズへ変換
     w0: stageW, lines: raw.split("\n"), color, width,
+    wrapWidth: renderedWidth * (stageW / R.w), boxWidthMode: "auto",
   });
 }
 textbox.addEventListener("blur", commitTextbox);

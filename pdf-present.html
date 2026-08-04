@@ -81,7 +81,8 @@
   #help .col { display: inline-block; vertical-align: top; }
 
   /* ---- テキスト入力 ---- */
-  #textbox { position: absolute; z-index: 30; outline: none; white-space: pre; min-width: 6px;
+  #textbox { position: absolute; z-index: 30; outline: 1px dashed rgba(37,99,235,.8); outline-offset: 3px;
+    white-space: pre-wrap; overflow-wrap: anywhere; min-width: 40px; min-height: 1.2em;
     line-height: 1.2; display: none; caret-color: currentColor; }
 
   #toast { position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
@@ -150,8 +151,11 @@
   <button id="thick" data-tip="太く  ·  Alt+ホイール↑">＋</button>
   <div class="sep"></div>
   <button id="btnUndo" data-tip="元に戻す  ·  Ctrl+Z">戻す</button>
-  <button id="btnClear" data-tip="このページを全消し  ·  E">全消去</button>
-  <button id="btnShadow" data-tip="範囲内をiPad専用メモとして指定  ·  S">シャドウ</button>
+   <button id="btnClear" data-tip="このページを全消し  ·  E">全消去</button>
+   <button id="btnNew" data-tip="現在の画面と前回復元データを消去して新規開始">新規</button>
+   <button id="btnShadow" data-tip="範囲内をiPad専用メモとして指定  ·  S">シャドウ</button>
+   <button id="btnCopy" data-tip="編集モード：選択したオブジェクトをコピー　Ctrl+C">コピー</button>
+   <button id="btnPaste" data-tip="編集モード：コピーしたオブジェクトを貼り付け　Ctrl+V">貼付</button>
   <button id="btnSave" data-tip="この画面をPNG保存  ·  Ctrl+S">PNG</button>
   <button id="btnSaveAll" data-tip="全ページをPNGで一括保存">一括PNG</button>
   <button id="btnDraftSave" data-tip="PDF・下書き・iPad専用メモを1ファイルに保存">セット保存</button>
@@ -226,7 +230,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-const BUILD = "0802-t";
+  const BUILD = "0804-a";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -267,7 +271,8 @@ const S = {
   selectedShadow: null, shadowTransform: null,
   selectedImage: null, imageTransform: null,
   editMode: false, selectedObjects: [], objectTransform: null, editSelecting: false,
-  sendMode: false, sendTracing: false, sendTraceIds: null,
+  objectClipboard: [],
+  sendMode: false, sendTracing: false, sendTraceIds: null, sendSelecting: false,
 };
 
 /* ---------- 誤リロード防止・クラッシュ復元 ----------
@@ -294,6 +299,16 @@ function recoveryGet(db, key) {
   });
 }
 function recoveryPut(tx, value, key) { tx.objectStore(RECOVERY_STORE).put(value, key); }
+async function clearRecoverySnapshot() {
+  clearTimeout(recoveryTimer);
+  recoverySaving = recoveryAgain = false;
+  await new Promise((resolve, reject) => {
+    const req = indexedDB.deleteDatabase(RECOVERY_DB);
+    req.onsuccess = () => resolve();
+    req.onblocked = () => reject(new Error("他の画面が復元データを使用中です"));
+    req.onerror = () => reject(req.error || new Error("復元データを削除できませんでした"));
+  });
+}
 function recoveryState() {
   return {
     version: 1, savedAt: Date.now(), hasPdf: !!S.pdfBytes, pdfName: S.pdfName,
@@ -598,7 +613,10 @@ function scheduleWSRetry() { clearTimeout(wsRetryTimer); wsRetryTimer = setTimeo
 let stateDebounce = null;
 let objectSeq = 0;
 function ensureObjectIds(list) {
-  for (const o of list) if (!o.oid) o.oid = `o-${Date.now().toString(36)}-${++objectSeq}`;
+  for (const o of list) {
+    if (!o.oid) o.oid = `o-${Date.now().toString(36)}-${++objectSeq}`;
+    if (o.type === "text") rebuildTextVisualRows(o);
+  }
 }
 let lastCursorSent = 0, lastStudioLiveSent = 0;
 function studioTool() {
@@ -639,8 +657,8 @@ function broadcastState() {
       color: S.color, width: S.width, textSize: S.textSize,
       mods: { shift: modState.shift, ctrl: modState.ctrl, alt: modState.alt, tab: S.tab },
       objs: live.filter(o => !o.shadow), drafts: draftObjs(),
-      memos: [...memoObjs(), ...live.filter(o => o.shadow)],
-      stageW: S.w, build: BUILD,
+      memos: [...memoObjs().map(o => ({ ...o, _editLayer:"memo" })), ...live.filter(o => o.shadow).map(o => ({ ...o, _editLayer:"live" }))],
+      stageW: S.w, stageH: S.h, build: BUILD,
       pid: PID, born: BORN,
     }));
   }, 30);
@@ -670,7 +688,7 @@ function sendBGNow() {
     const reader = new FileReader();
     reader.onload = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: "bg", dataURL: reader.result, w, h })); };
     reader.readAsDataURL(blob);
-  }, "image/jpeg", 0.72);
+  }, "image/png");
 }
 
 function handleRemoteMessage(msg) {
@@ -764,8 +782,12 @@ function handleRemoteMessage(msg) {
   if (msg.t === "transformObjects") {
     if (!Array.isArray(msg.items) || !msg.items.length) return;
     if (msg.phase === "start") pushUndo();
-    const list=objs();
-    for(const incoming of msg.items){const target=list.find(o=>o.oid===incoming.oid);if(!target)continue;for(const k of Object.keys(target))delete target[k];Object.assign(target,incoming)}
+    for (const incoming of msg.items) {
+      const clean = cloneJSON(incoming), layer = clean._editLayer || "live"; delete clean._editLayer;
+      const list = layer === "draft" ? draftObjs() : layer === "memo" ? memoObjs() : objs();
+      const target = list.find(o => o.oid === clean.oid); if (!target) continue;
+      for (const k of Object.keys(target)) delete target[k]; Object.assign(target, clean);
+    }
     redraw();broadcastState();return;
   }
   /* iPadで確定した図形（直線・四角・楕円・矢印） */
@@ -789,7 +811,7 @@ function handleRemoteMessage(msg) {
     return;
   }
   if (msg.t === "replay") {
-    enqueueDraftReplay(msg.ids || []);
+    enqueueDraftReplay(msg.ids || [], msg.targets || []);
     return;
   }
   if (msg.t === "hover") {
@@ -831,6 +853,7 @@ function handleRemoteMessage(msg) {
     objs().push({
       type: "text", color: msg.color, width: msg.width, w0: msg.w0 || S.w,
       at: msg.at, size: msg.size, lines, tw: measureText(lines, msg.size),
+      wrapWidth: Math.max(40, msg.wrapWidth || ((1 - msg.at.x) * (msg.w0 || S.w) - 16)), boxWidthMode: msg.boxWidthMode || "auto",
     });
     redraw();
     broadcastState();
@@ -916,19 +939,60 @@ function clearCtx(ctx, c) {
   ctx.clearRect(0, 0, c.width, c.height); ctx.restore();
 }
 
+function textLineOffset(o, index) { return o.lineOffsets?.[index] ?? index; }
+function nativeWrapWidth(o) { return Math.max(40, o.wrapWidth || ((1 - (o.at?.x || 0)) * (o.w0 || S.w) - 16)); }
+function nativeTextBoxWidth(o) {
+  const limit = nativeWrapWidth(o);
+  if (o.boxWidthMode === "fixed") return limit;
+  return Math.min(limit, Math.max(40, o.visualWidth || o.tw || o.size || 40));
+}
+function wrapNativeLine(o, line) {
+  const chars = Array.from(line || ""), rows = []; if (!chars.length) return [""];
+  ictx.save(); ictx.font = FONT(o.size); const limit = nativeWrapWidth(o); let row = "";
+  for (const ch of chars) {
+    const next = row + ch;
+    if (row && ictx.measureText(next).width > limit) { rows.push(row); row = ch; }
+    else row = next;
+  }
+  if (row || !rows.length) rows.push(row); ictx.restore(); return rows;
+}
+function rebuildTextVisualRows(o) {
+  if (o.type !== "text") return [];
+  if (!o.wrapWidth) o.wrapWidth = nativeWrapWidth(o);
+  const signature = JSON.stringify([o.lines, o.lineOffsets, o.size, o.wrapWidth]);
+  if (o.visualRowsSignature === signature && Array.isArray(o.visualRows)) return o.visualRows;
+  const rows = []; let cursor = 0, maxWidth = 1;
+  ictx.save(); ictx.font = FONT(o.size);
+  (o.lines || []).forEach((line, lineIndex) => {
+    const wrapped = wrapNativeLine(o, line), start = o.lineOffsets?.[lineIndex] ?? cursor;
+    wrapped.forEach((text, rowIndex) => { rows.push({ text, lineIndex, offset:start + rowIndex }); maxWidth = Math.max(maxWidth, ictx.measureText(text).width); });
+    cursor = start + wrapped.length;
+  });
+  ictx.restore(); o.visualRows = rows; o.visualWidth = maxWidth; o.visualRowsSignature = signature; return rows;
+}
+function maxTextLineOffset(o) { const rows = rebuildTextVisualRows(o); return Math.max(0, ...rows.map(r => r.offset)); }
+function textLineIndexAt(o, p) {
+  const at = toP(o.at), spacing = o.size * scaleOf(o) * 1.2;
+  const target = Math.round((p.y - at.y) / spacing);
+  let best = 0, distance = Infinity;
+  for (const row of rebuildTextVisualRows(o)) { const d = Math.abs(row.offset - target); if (d < distance) { best = row.lineIndex; distance = d; } }
+  return best;
+}
+
 function drawObject(ctx, o) {
   const k = scaleOf(o);
   ctx.save();
-  ctx.strokeStyle = o.shadow ? "#7c3aed" : o.color;
-  ctx.fillStyle = o.shadow ? "#7c3aed" : o.color;
+  const shadowInk = o.shadow && o.type !== "text";
+  ctx.strokeStyle = shadowInk ? "#7c3aed" : o.color;
+  ctx.fillStyle = shadowInk ? "#7c3aed" : o.color;
   ctx.lineWidth = o.width * k; ctx.lineCap = "round"; ctx.lineJoin = "round";
-  if (o.shadow) { ctx.globalAlpha *= 0.68; ctx.setLineDash([6, 4]); ctx.filter = "grayscale(.25)"; }
+  if (shadowInk) { ctx.globalAlpha *= 0.68; ctx.setLineDash([6, 4]); ctx.filter = "grayscale(.25)"; }
 
   if (o.type === "text") {
     const size = o.size * k;
     ctx.font = FONT(size); ctx.textBaseline = "middle";
     const p = toP(o.at);
-    o.lines.forEach((ln, i) => ctx.fillText(ln, p.x, p.y + i * size * 1.2));
+    rebuildTextVisualRows(o).forEach(row => ctx.fillText(row.text, p.x, p.y + row.offset * size * 1.2));
     ctx.restore(); return;
   }
 
@@ -984,6 +1048,7 @@ function drawShapePath(ctx, kind, a, b, lineW) {
 }
 
 function drawThinShadowFrame(ctx, o) {
+  if (o.type !== "text") return;
   const r = objectBounds(o); if (!r) return;
   const pad = 5, w = Math.max(1, r.x2 - r.x1), h = Math.max(1, r.y2 - r.y1);
   ctx.save(); ctx.globalAlpha = .82; ctx.filter = "none"; ctx.setLineDash([]);
@@ -996,7 +1061,7 @@ function redraw() {
   clearCtx(ictx, inkC);
   for (const o of draftObjs()) drawStudioDraftObject(ictx, o);
   for (const o of memoObjs()) drawStudioMemoObject(ictx, o);
-  for (const o of objs()) { drawObject(ictx, o); if (o.shadow) drawThinShadowFrame(ictx, o); }
+  for (const o of objs()) { drawObject(ictx, o); if (o.shadow && o.type === "text") drawThinShadowFrame(ictx, o); }
   if (S.shadowMode) drawShadowSelection(); else if (S.editMode) drawEditSelection(); else drawImageSelection();
 }
 
@@ -1010,8 +1075,9 @@ function drawStudioDraftObject(ctx, o) {
 }
 
 function drawStudioMemoObject(ctx, o) {
-  ctx.save(); ctx.globalAlpha = .62; ctx.filter = "grayscale(.55)"; ctx.setLineDash([6, 4]);
-  drawObject(ctx, { ...o, color: "#75658f" }); ctx.restore();
+  ctx.save();
+  if (o.type !== "text") { ctx.globalAlpha = .62; ctx.filter = "grayscale(.55)"; ctx.setLineDash([6, 4]); }
+  drawObject(ctx, o.type === "text" ? o : { ...o, color: "#75658f" }); ctx.restore();
   drawThinShadowFrame(ctx, o);
 }
 
@@ -1073,8 +1139,9 @@ function objectBounds(o) {
   }
   if (o.type === "text") {
     const k = scaleOf(o), at = toP(o.at), size = o.size * k;
-    return { x1: at.x, y1: at.y - size * .82, x2: at.x + (o.tw || size) * k,
-             y2: at.y + Math.max(0, (o.lines?.length || 1) - 1) * size * 1.2 + size * .28 };
+    rebuildTextVisualRows(o);
+    return { x1: at.x, y1: at.y - size * .82, x2: at.x + Math.max(size, nativeTextBoxWidth(o) * k),
+             y2: at.y + maxTextLineOffset(o) * size * 1.2 + size * .28 };
   }
   if (o.a && o.b) {
     const a = toP(o.a), b = toP(o.b);
@@ -1087,17 +1154,28 @@ function selectedBounds() {
   return { x1: Math.min(...boxes.map(r=>r.x1)), y1: Math.min(...boxes.map(r=>r.y1)),
            x2: Math.max(...boxes.map(r=>r.x2)), y2: Math.max(...boxes.map(r=>r.y2)) };
 }
+function editableObjects() { return [...draftObjs(), ...memoObjs(), ...objs()]; }
+function pickEditable(p) {
+  const list = editableObjects();
+  for (let i = list.length - 1; i >= 0; i--) if (hits(list[i], p)) return list[i];
+  return null;
+}
 function drawEditSelection() {
   clearCtx(sctx, selC); if (!S.editMode) return;
-  const valid = S.selectedObjects.filter(o => objs().includes(o)); S.selectedObjects = valid;
+  const valid = S.selectedObjects.filter(o => editableObjects().includes(o)); S.selectedObjects = valid;
   const r = selectedBounds(); if (!r) return;
   sctx.save(); sctx.strokeStyle="#2b8cff"; sctx.fillStyle="#fff"; sctx.lineWidth=2;
   sctx.setLineDash([7,4]); sctx.strokeRect(r.x1,r.y1,r.x2-r.x1,r.y2-r.y1); sctx.setLineDash([]);
+  if (S.selectedObjects.length === 1 && S.selectedObjects[0].type === "text") {
+    sctx.fillRect(r.x1-EDIT_HANDLE/2,r.y2-EDIT_HANDLE/2,EDIT_HANDLE,EDIT_HANDLE);
+    sctx.strokeRect(r.x1-EDIT_HANDLE/2,r.y2-EDIT_HANDLE/2,EDIT_HANDLE,EDIT_HANDLE);
+  }
   sctx.fillRect(r.x2-EDIT_HANDLE/2,r.y2-EDIT_HANDLE/2,EDIT_HANDLE,EDIT_HANDLE);
   sctx.strokeRect(r.x2-EDIT_HANDLE/2,r.y2-EDIT_HANDLE/2,EDIT_HANDLE,EDIT_HANDLE); sctx.restore();
 }
 function editTransformMode(p) {
   const r=selectedBounds(); if(!r)return null;
+  if(S.selectedObjects.length===1&&S.selectedObjects[0].type==="text"&&Math.abs(p.x-r.x1)<=EDIT_HANDLE&&Math.abs(p.y-r.y2)<=EDIT_HANDLE)return "resize-left";
   if(Math.abs(p.x-r.x2)<=EDIT_HANDLE&&Math.abs(p.y-r.y2)<=EDIT_HANDLE)return "resize";
   if(p.x>=r.x1&&p.x<=r.x2&&p.y>=r.y1&&p.y<=r.y2)return "move";
   return null;
@@ -1107,9 +1185,16 @@ function transformObjectFrom(original, oldBox, newBox) {
   const sx=(newBox.x2-newBox.x1)/ow, sy=(newBox.y2-newBox.y1)/oh;
   const map=n=>{const p=toP(n);return toN({x:newBox.x1+(p.x-oldBox.x1)*sx,y:newBox.y1+(p.y-oldBox.y1)*sy})};
   if(out.type==="free")out.pts=out.pts.map(map);
-  else if(out.type==="text"){out.at=map(out.at);out.size=Math.max(8,out.size*Math.abs(sy));out.tw=Math.max(8,(out.tw||8)*Math.abs(sx))}
+  else if(out.type==="text"){
+    const p=toP(original.at);
+    out.at=toN({x:newBox.x1+(p.x-oldBox.x1)*sx,y:newBox.y1+(p.y-oldBox.y1)});
+    out.wrapWidth=Math.max(40,(original.wrapWidth||nativeWrapWidth(original))*Math.abs(sx));
+    out.boxWidthMode="fixed";
+    out.tw=original.tw; out.size=original.size;
+    delete out.visualRows;delete out.visualRowsSignature;
+  }
   else if(out.a&&out.b){out.a=map(out.a);out.b=map(out.b)}
-  out.width=Math.max(.5,(out.width||4)*Math.max(.25,(Math.abs(sx)+Math.abs(sy))/2));
+  // 編集で位置や大きさを変えても、ペンの太さは元のまま保つ。
   return out;
 }
 function updateObjectTransform(p) {
@@ -1119,9 +1204,30 @@ function updateObjectTransform(p) {
     let dx=p.x-t.start.x,dy=p.y-t.start.y;
     dx=Math.max(-t.box.x1,Math.min(S.w-t.box.x2,dx));dy=Math.max(-t.box.y1,Math.min(S.h-t.box.y2,dy));
     box={x1:t.box.x1+dx,y1:t.box.y1+dy,x2:t.box.x2+dx,y2:t.box.y2+dy};
-  }else box={x1:t.box.x1,y1:t.box.y1,x2:Math.max(t.box.x1+24,Math.min(S.w,p.x)),y2:Math.max(t.box.y1+24,Math.min(S.h,p.y))};
+  }else if(t.mode==="resize-left"){
+    box={x1:Math.max(0,Math.min(t.box.x2-40,p.x)),y1:t.box.y1,x2:t.box.x2,y2:t.box.y2};
+  }else box={x1:t.box.x1,y1:t.box.y1,x2:Math.max(t.box.x1+40,Math.min(S.w,p.x)),y2:Math.max(t.box.y1+24,Math.min(S.h,p.y))};
   for(let i=0;i<t.objects.length;i++)Object.assign(t.objects[i],transformObjectFrom(t.originals[i],t.box,box));
   redraw();broadcastState();
+}
+function copySelectedObjects() {
+  if (!S.editMode) return toast("コピーは編集モードで使えます");
+  const picked = S.selectedObjects.filter(o => objs().includes(o) && !o.shadow);
+  if (!picked.length) return toast("コピーするオブジェクトを選択してください");
+  S.objectClipboard = cloneJSON(picked).map(o => { delete o.oid; return o; });
+  toast(`${S.objectClipboard.length}個をコピーしました（別ページへ貼り付けできます）`);
+}
+function pasteSelectedObjects() {
+  if (!S.editMode) return toast("貼り付けは編集モードで使えます");
+  if (!S.objectClipboard.length) return toast("先に編集モードでオブジェクトをコピーしてください");
+  pushUndo();
+  const offset = 16;
+  const copied = S.objectClipboard.map(o => translatedObject(o, offset, offset));
+  for (const o of copied) delete o.oid;
+  objs().push(...copied);
+  S.selectedObjects = copied;
+  redraw(); broadcastState();
+  toast(`${copied.length}個を貼り付けました`);
 }
 
 /* ---------- シャドウの選択・移動・削除 ---------- */
@@ -1166,9 +1272,23 @@ function pickDraft(p) {
   return null;
 }
 function sendDraftAt(p) {
+  ensureDraftIds(S.draftLayers);
   const o=pickDraft(p);if(!o?.draftId)return false;
-  if(S.sendTraceIds?.has(o.draftId))return true;
-  S.sendTraceIds?.add(o.draftId);enqueueDraftReplay([o.draftId]);toast("下書きを送出しています");return true;
+  let target = { draftId: o.draftId };
+  if (o.type === "text" && o.lines?.length) {
+    const index=textLineIndexAt(o,p);
+    target.lineId=o.lineIds?.[index];
+  }
+  const targetKey = `${target.draftId}:${target.lineId || "all"}`;
+  if(S.sendTraceIds?.has(targetKey))return true;
+  S.sendTraceIds?.add(targetKey);enqueueDraftReplay([], [target]);toast("下書きを送出しています");return true;
+}
+function draftTargetsInBox(box) {
+  ensureDraftIds(S.draftLayers);
+  return draftObjs().filter(o => insideBox(o, box)).sort((a, b) => {
+    const A = objectBounds(a), B = objectBounds(b);
+    return (A.y1 - B.y1) || (A.x1 - B.x1);
+  }).map(o => ({ draftId: o.draftId }));
 }
 
 /* ---------- 当たり判定（消しゴム用） ---------- */
@@ -1192,8 +1312,9 @@ function hits(o, p) {
   if (o.type === "text") {
     const at = toP(o.at), size = o.size * k;
     const top = at.y - size * 0.75;
-    const bottom = at.y + (o.lines.length - 1) * size * 1.2 + size * 0.75;
-    return p.x >= at.x - 6 && p.x <= at.x + o.tw * k + 6 && p.y >= top && p.y <= bottom;
+    const bottom = at.y + maxTextLineOffset(o) * size * 1.2 + size * 0.75;
+    rebuildTextVisualRows(o);
+    return p.x >= at.x - 6 && p.x <= at.x + nativeTextBoxWidth(o) * k + 6 && p.y >= top && p.y <= bottom;
   }
   if (o.type === "free") {
     const pts = o.pts.map(toP);
@@ -1228,8 +1349,9 @@ function insideBox(o, box) {
   if (o.type === "free") return o.pts.map(toP).every(inside);
   if (o.type === "text") {
     const k = scaleOf(o), at = toP(o.at), size = o.size * k;
+    rebuildTextVisualRows(o);
     return inside({ x: at.x, y: at.y - size * 0.75 })
-        && inside({ x: at.x + o.tw * k, y: at.y + (o.lines.length - 1) * size * 1.2 + size * 0.75 });
+        && inside({ x: at.x + nativeTextBoxWidth(o) * k, y: at.y + maxTextLineOffset(o) * size * 1.2 + size * 0.75 });
   }
   if (o.a && o.b) return inside(toP(o.a)) && inside(toP(o.b));
   return false;
@@ -1289,8 +1411,8 @@ wrap.addEventListener("pointerdown", e => {
   const p = pos(e);
 
   if (S.sendMode) {
-    if (e.button === 2) { toast("送りモード：灰色の下書きを左クリックしてください"); e.preventDefault(); return; }
-    S.sendTracing=true;S.sendTraceIds=new Set();wrap.setPointerCapture(e.pointerId);sendDraftAt(p);
+    if (e.button === 2) { toast("送りモード：下書きをクリック、またはドラッグで範囲選択してください"); e.preventDefault(); return; }
+    S.sendSelecting=true; S.start=p; wrap.setPointerCapture(e.pointerId);
     e.preventDefault();return;
   }
 
@@ -1302,7 +1424,14 @@ wrap.addEventListener("pointerdown", e => {
 
   if (e.button === 0 && S.editMode) {
     commitText();
-    const hit = pick(p);
+    const selectedMode = editTransformMode(p);
+    if (selectedMode) {
+      const box = selectedBounds();
+      wrap.setPointerCapture(e.pointerId); pushUndo();
+      S.objectTransform = { mode:selectedMode, start:p, box, objects:[...S.selectedObjects], originals:S.selectedObjects.map(cloneJSON) };
+      e.preventDefault(); return;
+    }
+    const hit = pickEditable(p);
     if (hit) {
       if (e.shiftKey) {
         if (!S.selectedObjects.includes(hit)) S.selectedObjects.push(hit);
@@ -1407,7 +1536,11 @@ wrap.addEventListener("pointermove", e => {
   S.mousePos = p;
   broadcastCursor(p, true, e.buttons !== 0);
 
-  if (S.sendTracing) { sendDraftAt(p); return; }
+  if (S.sendSelecting) {
+    clearCtx(sctx, selC); const a=S.start;
+    sctx.save(); sctx.strokeStyle="#7c3aed"; sctx.fillStyle="rgba(124,58,237,.10)"; sctx.lineWidth=2; sctx.setLineDash([7,4]);
+    sctx.strokeRect(a.x,a.y,p.x-a.x,p.y-a.y); sctx.fillRect(a.x,a.y,p.x-a.x,p.y-a.y); sctx.restore(); return;
+  }
   if (S.shadowTransform) { updateShadowTransform(p); return; }
   if (S.objectTransform) { updateObjectTransform(p); return; }
   if (S.editSelecting) {
@@ -1547,6 +1680,13 @@ function endStroke(e) {
 }
 
 wrap.addEventListener("pointerup", e => {
+  if (S.sendSelecting) {
+    const p=pos(e), a=S.start; S.sendSelecting=false; clearCtx(sctx,selC);
+    const box={x1:Math.min(a.x,p.x),y1:Math.min(a.y,p.y),x2:Math.max(a.x,p.x),y2:Math.max(a.y,p.y)};
+    if (box.x2-box.x1<8 && box.y2-box.y1<8) sendDraftAt(p);
+    else { const targets=draftTargetsInBox(box); if(targets.length){ enqueueDraftReplay([],targets); toast(`${targets.length}個を左上から順に送出します`); } else toast("範囲内に下書きがありません"); }
+    return;
+  }
   if (S.sendTracing) { S.sendTracing=false;S.sendTraceIds=null;return; }
   if (S.shadowTransform) { S.shadowTransform=null;redraw();broadcastState();return; }
   if (S.objectTransform) {
@@ -1555,7 +1695,7 @@ wrap.addEventListener("pointerup", e => {
   if (S.editSelecting) {
     const p=pos(e),a=S.start;S.editSelecting=false;
     const box={x1:Math.min(a.x,p.x),y1:Math.min(a.y,p.y),x2:Math.max(a.x,p.x),y2:Math.max(a.y,p.y)};
-    S.selectedObjects=(box.x2-box.x1>4&&box.y2-box.y1>4)?objs().filter(o=>insideBox(o,box)):[];
+    S.selectedObjects=(box.x2-box.x1>4&&box.y2-box.y1>4)?editableObjects().filter(o=>insideBox(o,box)):[];
     redraw();return;
   }
   if (S.imageTransform) {
@@ -1569,6 +1709,7 @@ wrap.addEventListener("pointerup", e => {
   endStroke(e);
 });
 wrap.addEventListener("pointercancel", e => {
+  if (S.sendSelecting) { S.sendSelecting=false; clearCtx(sctx,selC); return; }
   if (S.sendTracing) { S.sendTracing=false;S.sendTraceIds=null;return; }
   if (S.shadowTransform) { S.shadowTransform=null;redraw();broadcastState();return; }
   if (S.objectTransform) { S.objectTransform=null;redraw();broadcastState();return; }
@@ -1582,15 +1723,17 @@ wrap.addEventListener("pointerleave", e => {
   if (S.drawing) endStroke(e);
 });
 
-/* ---------- ホイール：ページ送り／Ctrl+ホイールでモード切替／Shift+ホイールで色 ---------- */
-const MODE_CYCLE = ["draw", "text", "laser"];
-function curModeName() { return S.editMode ? "edit" : S.textMode ? "text" : S.laserMode ? "laser" : "draw"; }
+/* ---------- ホイール：ページ送り／Alt（またはCtrl）+ホイールでモード切替／Shift+ホイールで色 ---------- */
+const MODE_CYCLE = ["laser", "draw", "edit", "text", "send"];
+function curModeName() { return S.sendMode ? "send" : S.editMode ? "edit" : S.textMode ? "text" : S.laserMode ? "laser" : "draw"; }
 function cycleMode(dir) {
   const idx = (MODE_CYCLE.indexOf(curModeName()) + dir + MODE_CYCLE.length) % MODE_CYCLE.length;
   const next = MODE_CYCLE[idx];
-  if (next === "draw")  { setTextMode(false); setLaserMode(false); toast("描画モード"); }
-  if (next === "text")  { commitText(); setLaserMode(false); setTextMode(true); toast("テキストモード"); }
-  if (next === "laser") { commitText(); setTextMode(false); setLaserMode(true); toast("プレゼンモード（レーザー）"); }
+  if (next === "draw")  { setDrawMode(); toast("2 描画モード"); }
+  if (next === "edit")  { setEditMode(true); toast("3 編集モード"); }
+  if (next === "text")  { setTextMode(true); toast("4 テキストモード"); }
+  if (next === "send")  { setSendMode(true); toast("5 送るモード"); }
+  if (next === "laser") { setLaserMode(true); toast("1 ポインターモード"); }
 }
 function cycleColor(dir) {
   const idx = (COLORS.indexOf(S.color) + dir + COLORS.length) % COLORS.length;
@@ -1601,13 +1744,8 @@ let wheelLock = 0;
 wrap.addEventListener("wheel", e => {
   e.preventDefault();
   const dir = e.deltaY > 0 ? 1 : -1;
-  if (e.ctrlKey)  { cycleMode(dir); return; }
+  if (e.altKey || e.ctrlKey)  { cycleMode(dir); return; }
   if (e.shiftKey) { cycleColor(dir); return; }
-  if (e.altKey)   {
-    if (S.textMode || textbox.style.display === "block") changeTextSize(dir < 0 ? 2 : -2);
-    else setWidth(S.width + (dir < 0 ? 1 : -1));
-    return;
-  }
   const now = performance.now();
   if (now < wheelLock) return;
   wheelLock = now + 90;
@@ -1677,7 +1815,21 @@ function ensureDraftIds(layers) {
   let seq = 0;
   for (const list of Object.values(layers || {})) {
     if (!Array.isArray(list)) continue;
-    for (const o of list) if (!o.draftId) o.draftId = `d${Date.now().toString(36)}-${++seq}`;
+    for (const o of list) {
+      if (!o.draftId) o.draftId = `d${Date.now().toString(36)}-${++seq}`;
+      if (o.type === "text") {
+        const count = o.lines?.length || 0;
+        if (!o.wrapWidth) o.wrapWidth = nativeWrapWidth(o);
+        if (!Array.isArray(o.lineIds) || o.lineIds.length !== count) {
+          o.lineIds = Array.from({ length: count }, () => `l${Date.now().toString(36)}-${++seq}`);
+        }
+        if (!Array.isArray(o.lineOffsets) || o.lineOffsets.length !== count || o.lineLayoutVersion !== 1) {
+          let row = 0; o.lineOffsets = (o.lines || []).map(line => { const start = row; row += wrapNativeLine(o, line).length; return start; });
+          o.lineLayoutVersion = 1;
+        }
+        delete o.visualRowsSignature; rebuildTextVisualRows(o);
+      }
+    }
   }
 }
 
@@ -1819,14 +1971,61 @@ function openProjectFile(file) {
 
 /* ---------- 下書きの描画再生 ---------- */
 let replayQueue = [], replayBusy = false;
-function enqueueDraftReplay(ids) {
-  const wanted = new Set(ids);
-  if (!wanted.size) return;
-  const key = layerKey();
-  const found = (S.draftLayers[key] || []).filter(o => wanted.has(o.draftId));
-  if (!found.length) return;
-  replayQueue.push({ key, objects: found });
+function enqueueDraftReplay(ids = [], targets = []) {
+  ensureDraftIds(S.draftLayers);
+  const key = layerKey(), seen = new Set(), entries = [];
+  for (const draftId of ids) {
+    const marker = `${draftId}:all`;
+    if (!seen.has(marker)) { seen.add(marker); entries.push({ draftId }); }
+  }
+  for (const target of targets) {
+    if (!target?.draftId) continue;
+    const marker = `${target.draftId}:${target.lineId || "all"}`;
+    if (!seen.has(marker)) { seen.add(marker); entries.push({ draftId: target.draftId, lineId: target.lineId || null }); }
+  }
+  if (!entries.length) return;
+  const existing = S.draftLayers[key] || [];
+  const valid = entries.filter(e => existing.some(o => o.draftId === e.draftId));
+  // 範囲選択・iPadからの複数送出は、操作経路に関わらず左上→右下で再生する。
+  valid.sort((a, b) => {
+    const position = entry => {
+      const o = existing.find(x => x.draftId === entry.draftId);
+      if (!o) return { x:Infinity, y:Infinity };
+      const r = objectBounds(o);
+      if (entry.lineId && o.type === "text") {
+        const index=o.lineIds?.indexOf(entry.lineId) ?? -1;
+        return { x:r.x1, y:toP(o.at).y + Math.max(0, textLineOffset(o,index)) * o.size * scaleOf(o) * 1.2 };
+      }
+      return { x:r.x1, y:r.y1 };
+    };
+    const A=position(a), B=position(b); return (A.y-B.y)||(A.x-B.x);
+  });
+  if (!valid.length) return;
+  replayQueue.push({ key, entries: valid });
   if (!replayBusy) processReplayQueue();
+}
+function replayEntryObject(entry, source) {
+  if (!entry.lineId || source.type !== "text") return cloneJSON(source);
+  const index = source.lineIds?.indexOf(entry.lineId) ?? -1;
+  if (index < 0) return null;
+  const out = cloneJSON(source), spacing = source.size * scaleOf(source) * 1.2 / S.h;
+  out.at = { x: source.at.x, y: source.at.y + textLineOffset(source, index) * spacing };
+  out.lines = [source.lines[index]]; out.lineIds = [entry.lineId]; out.lineOffsets = [0]; out.lineLayoutVersion = 1;
+  out.tw = measureText(out.lines, out.size); delete out.visualRows; delete out.visualRowsSignature; rebuildTextVisualRows(out);
+  return out;
+}
+function removeReplayedDraftEntry(key, entry) {
+  const list = S.draftLayers[key] || [], source = list.find(o => o.draftId === entry.draftId);
+  if (!source) return;
+  if (!entry.lineId || source.type !== "text") {
+    S.draftLayers[key] = list.filter(o => o !== source);
+    return;
+  }
+  const index = source.lineIds?.indexOf(entry.lineId) ?? -1;
+  if (index < 0) return;
+  source.lines.splice(index, 1); source.lineIds.splice(index, 1); source.lineOffsets?.splice(index, 1); delete source.visualRowsSignature;
+  if (!source.lines.length) S.draftLayers[key] = list.filter(o => o !== source);
+  else { source.tw = measureText(source.lines, source.size); rebuildTextVisualRows(source); }
 }
 
 const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
@@ -1842,7 +2041,8 @@ function replayProgressObject(o, p) {
   }
   if (o.type === "text") {
     const all = (o.lines || []).join("\n");
-    return { ...o, lines: all.slice(0, Math.ceil(all.length * p)).split("\n") };
+    const out = { ...o, lines: all.slice(0, Math.ceil(all.length * p)).split("\n") };
+    delete out.visualRows; delete out.visualRowsSignature; delete out.lineOffsets; rebuildTextVisualRows(out); return out;
   }
   if (o.type === "image") return { ...o, replayAlpha: p };
   const b = { x: o.a.x + (o.b.x - o.a.x) * p, y: o.a.y + (o.b.y - o.a.y) * p };
@@ -1895,17 +2095,17 @@ async function processReplayQueue() {
   replayBusy = true;
   while (replayQueue.length) {
     const job = replayQueue.shift();
-    const existing = S.draftLayers[job.key] || [];
-    const valid = job.objects.filter(o => existing.some(x => x.draftId === o.draftId));
-    if (!valid.length) continue;
     pushUndo();
-    for (const o of valid) {
+    for (const entry of job.entries) {
+      const source = (S.draftLayers[job.key] || []).find(o => o.draftId === entry.draftId);
+      const o = source && replayEntryObject(entry, source);
+      if (!o) continue;
       sendImagesFor([o], "public");
       await prepareReplayOnDisplay(o);
       await animateDraftObject(o);
-      const live = cloneJSON(o); delete live.draftId;
+      const live = cloneJSON(o); delete live.draftId; delete live.lineIds; delete live.lineOffsets;
       (S.layers[job.key] ||= []).push(live);
-      S.draftLayers[job.key] = (S.draftLayers[job.key] || []).filter(x => x.draftId !== o.draftId);
+      removeReplayedDraftEntry(job.key, entry);
       if (job.key === layerKey()) redraw();
       broadcastState();
       // displayが確定stateを受け取ってから次のアニメーションを始め、途中表示の消失を防ぐ
@@ -1948,16 +2148,21 @@ function measureText(lines, size) {
   ictx.restore(); return w;
 }
 
-function openText(p, seed = "", size = null) {
+function openText(p, seed = "", size = null, boxWidth = null, boxWidthMode = "auto") {
   const px = size ?? S.textSize;
+  const maxWidth = Math.max(40, S.w - p.x - 8);
+  const width = Math.max(40, Math.min(boxWidth ?? maxWidth, maxWidth));
   S.textSize = px;
   textbox.style.display = "block";
   textbox.style.left = p.x + "px";
   textbox.style.top = (p.y - px * 0.72) + "px";
+  textbox.style.width = boxWidthMode === "fixed" ? width + "px" : "max-content";
+  textbox.style.maxWidth = width + "px";
   textbox.style.color = S.color;
   textbox.style.font = FONT(px);
   textbox.textContent = seed;
   textbox.dataset.x = p.x; textbox.dataset.y = p.y; textbox.dataset.size = px;
+  textbox.dataset.wrapWidth = width; textbox.dataset.boxWidthMode = boxWidthMode;
   setTimeout(() => {
     textbox.focus();
     const r = document.createRange(); r.selectNodeContents(textbox); r.collapse(false);
@@ -1965,14 +2170,15 @@ function openText(p, seed = "", size = null) {
   }, 0);
 }
 
-function editText(o) {
+function editText(o, target = null) {
   pushUndo();
-  S.layers[layerKey()] = objs().filter(x => x !== o);
+  if (target?.memo) S.memoLayers[layerKey()] = memoObjs().filter(x => x !== o);
+  else S.layers[layerKey()] = objs().filter(x => x !== o);
   redraw();
-  S.editing = true;
+  S.editing = target || { memo:false, shadow:!!o.shadow };
   const k = scaleOf(o);
   setColor(o.color);
-  openText(toP(o.at), o.lines.join("\n"), o.size * k);
+  openText(toP(o.at), o.lines.join("\n"), o.size * k, nativeWrapWidth(o) * k, o.boxWidthMode === "fixed" ? "fixed" : "auto");
   setTextMode(true);
 }
 
@@ -1980,15 +2186,21 @@ function commitText() {
   if (textbox.style.display !== "block") return;
   const raw = textbox.innerText.replace(/ /g, " ").replace(/\n+$/, "");
   const x = +textbox.dataset.x, y = +textbox.dataset.y, size = +textbox.dataset.size;
+  const maxWrapWidth = Math.max(40, +textbox.dataset.wrapWidth || S.w - x - 16);
   textbox.style.display = "none"; textbox.textContent = "";
   const wasEditing = S.editing; S.editing = null;
   if (!raw.trim()) { if (!wasEditing) return; redraw(); return; }
   const lines = raw.split("\n");
+  const measuredWidth = measureText(lines, size);
+  const boxWidthMode = textbox.dataset.boxWidthMode === "fixed" ? "fixed" : "auto";
+  const wrapWidth = boxWidthMode === "fixed" ? maxWrapWidth : Math.min(maxWrapWidth, Math.max(40, measuredWidth));
   if (!wasEditing) pushUndo();
-  objs().push({
+  const textObject = {
     type: "text", color: S.color, width: S.width, w0: S.w,
-    at: toN({ x, y }), size, lines, tw: measureText(lines, size),
-  });
+    at: toN({ x, y }), size, lines, tw: measuredWidth, wrapWidth, boxWidthMode,
+  };
+  if (wasEditing?.memo) (S.memoLayers[layerKey()] ||= []).push(textObject);
+  else { if (wasEditing?.shadow) textObject.shadow=true; objs().push(textObject); }
   redraw();
   broadcastState();
 }
@@ -2003,6 +2215,13 @@ textbox.addEventListener("keydown", e => {
   }
 });
 textbox.addEventListener("blur", commitText);
+wrap.addEventListener("dblclick", e => {
+  if (e.target === textbox || e.button !== 0) return;
+  const o = pickShadow(pos(e));
+  if (!o || o.type !== "text") return;
+  editText(o, { memo:memoObjs().includes(o), shadow:!!o.shadow });
+  e.preventDefault();
+});
 
 /* ---------- ページ / モード ---------- */
 async function goPage(n) {
@@ -2046,13 +2265,21 @@ function clearPage() {
 }
 
 /* ---------- PNG 保存 ---------- */
+function drawPublicInkForExport(ctx) {
+  // PNGは顧客に渡す前提。iPad専用のシャドウ（memoLayers / shadow:true）は合成しない。
+  ctx.save();
+  ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
+  for (const o of draftObjs()) drawStudioDraftObject(ctx, o);
+  for (const o of objs()) if (!o.shadow) drawObject(ctx, o);
+  ctx.restore();
+}
 async function savePNG() {
   commitText();
   const out = document.createElement("canvas");
   out.width = pdfC.width; out.height = pdfC.height;
   const octx = out.getContext("2d");
   octx.drawImage(pdfC, 0, 0);
-  octx.drawImage(inkC, 0, 0);
+  drawPublicInkForExport(octx);
   const label = S.mode === "wb" ? "whiteboard" : S.mode === "bb" ? "blackboard" : "pdf-page";
   const name = `${label}-${String(curPage()).padStart(2, "0")}.png`;
   out.toBlob(blob => {
@@ -2086,7 +2313,7 @@ async function saveAllPNG() {
     out.width = pdfC.width; out.height = pdfC.height;
     const octx = out.getContext("2d");
     octx.drawImage(pdfC, 0, 0);
-    octx.drawImage(inkC, 0, 0);
+    drawPublicInkForExport(octx);
     const name = `${modeLabel}-${String(i).padStart(2, "0")}.png`;
 
     await new Promise(resolve => {
@@ -2176,7 +2403,7 @@ function setLaserMode(on) {
 
 function setEditMode(on) {
   commitText(); S.editMode=on; S.shadowMode=false; S.selectedImage=null;
-  if(on){disableSendMode();S.textMode=false;S.laserMode=false;toast("編集モード：クリックで選択、ドラッグで移動、右下□で拡大縮小");}
+  if(on){disableSendMode();S.textMode=false;S.laserMode=false;toast("編集モード：描画・下書き・シャドウを選択／移動／右下□で拡大縮小");}
   else S.selectedObjects=[];
   wrap.classList.toggle("editing",on);wrap.classList.toggle("texting",S.textMode);
   wrap.classList.toggle("lasering",S.laserMode);wrap.classList.toggle("drawing",!on&&!S.textMode&&!S.laserMode);
@@ -2258,6 +2485,26 @@ function toggleBar() {
   if ($("bar").classList.toggle("hidden")) toast("メニューを隠しました — H で再表示");
 }
 
+async function startNewPresentation() {
+  if (!confirm("現在のPDF・描画・下書き・シャドウを消去し、前回復元データも削除します。\n保存していない内容は戻せません。新規開始しますか？")) return;
+  recoveryReady = false;
+  try { await clearRecoverySnapshot(); }
+  catch (err) { recoveryReady = true; return toast("復元データを消去できませんでした: " + err.message); }
+  S.doc = null; S.pdfBytes = null; S.pdfName = "presentation.pdf"; S.pdfPage = 1; S.pdfPages = 0;
+  S.mode = "wb"; S.wbPage = S.wbPages = 1; S.bbPage = S.bbPages = 1;
+  S.layers = {}; S.draftLayers = {}; S.memoLayers = {}; S.undo = [];
+  S.selectedObjects = []; S.selectedImage = null; S.selectedShadow = null; S.objectClipboard = [];
+  S.objectTransform = S.imageTransform = S.shadowTransform = null;
+  S.sendMode = S.shadowMode = S.editMode = S.textMode = S.laserMode = false;
+  imageStore.clear(); sentImages = new Set(); recoveryPdfDirty = recoveryImagesDirty = false;
+  $("drop").classList.remove("hide"); $("bar").classList.add("hidden");
+  clearCtx(pctx, pdfC); clearCtx(ictx, inkC); clearCtx(sctx, selC); clearCtx(vctx, preC);
+  document.title = "PDF Presenter Win";
+  recoveryReady = true;
+  await render(); broadcastState(); updateUI();
+  toast("新規開始：前回復元データを消去しました");
+}
+
 function toast(msg) {
   const t = $("toast"); t.textContent = msg; t.classList.add("show");
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 1700);
@@ -2293,8 +2540,11 @@ $("btnEdit").onclick = () => setEditMode(!S.editMode);
 $("btnLaser").onclick = () => setLaserMode(!S.laserMode);
 $("btnSend").onclick = () => setSendMode(!S.sendMode);
 $("btnClear").onclick = clearPage;
+$("btnNew").onclick = startNewPresentation;
 $("btnUndo").onclick = undo;
 $("btnShadow").onclick = () => setShadowMode(!S.shadowMode);
+$("btnCopy").onclick = copySelectedObjects;
+$("btnPaste").onclick = pasteSelectedObjects;
 $("btnSave").onclick = savePNG;
 $("btnSaveAll").onclick = saveAllPNG;
 $("btnDraftSave").onclick = savePresentationPack;
@@ -2326,6 +2576,8 @@ addEventListener("keydown", e => {
     if (k === "z") { undo(); e.preventDefault(); return; }
     if (k === "o") { $("file").click(); e.preventDefault(); return; }
     if (k === "s") { savePNG(); e.preventDefault(); return; }
+    if (k === "c" && S.editMode) { copySelectedObjects(); e.preventDefault(); return; }
+    if (k === "v" && S.editMode && S.objectClipboard.length) { pasteSelectedObjects(); e.preventDefault(); return; }
     return;
   }
   if (e.altKey) return;
@@ -2356,7 +2608,11 @@ addEventListener("keydown", e => {
   if (k === "v") return setEditMode(!S.editMode);
   if (k === "s") return setShadowMode(!S.shadowMode);
   if ((e.key === "Delete" || e.key === "Backspace") && S.editMode && S.selectedObjects.length) {
-    e.preventDefault();pushUndo();const selected=new Set(S.selectedObjects);S.layers[layerKey()]=objs().filter(o=>!selected.has(o));S.selectedObjects=[];redraw();broadcastState();return;
+    e.preventDefault();pushUndo();const selected=new Set(S.selectedObjects);
+    S.layers[layerKey()]=objs().filter(o=>!selected.has(o));
+    S.draftLayers[layerKey()]=draftObjs().filter(o=>!selected.has(o));
+    S.memoLayers[layerKey()]=memoObjs().filter(o=>!selected.has(o));
+    S.selectedObjects=[];redraw();broadcastState();return;
   }
   if (k === "w") return setMode("wb");
   if (k === "n") return addPage();
