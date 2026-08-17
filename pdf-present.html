@@ -82,13 +82,14 @@
 
   /* ---- テキスト入力 ---- */
   #textbox { position: absolute; z-index: 30; outline: 1px dashed rgba(37,99,235,.8); outline-offset: 3px;
-    white-space: pre-wrap; overflow-wrap: anywhere; min-width: 40px; min-height: 1.2em;
+    white-space: pre-wrap; overflow-wrap: break-word; min-width: 40px; min-height: 1.2em;
     line-height: 1.2; display: none; caret-color: currentColor; }
 
   #toast { position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
     background: var(--ui-bg); padding: 7px 16px; border-radius: 20px; font-size: 12px;
     z-index: 45; opacity: 0; transition: opacity .25s; pointer-events: none; }
   #toast.show { opacity: 1; }
+  #gifPlayers { position: fixed; width: 1px; height: 1px; overflow: hidden; left: -2px; top: -2px; opacity: 0; pointer-events: none; }
 
   /* 同じサーバーに2つ以上のプレゼン画面が繋がると、互いの状態を上書きし合って
      iPad側の表示が壊れる。待機状態にした画面にはこの帯を出して気づけるようにする */
@@ -100,6 +101,26 @@
   #conflict p { margin: 0; color: #aaa; font-size: 13px; line-height: 1.9; }
   #conflict button { background: #2d7ef7; color: #fff; border: 0; border-radius: 8px;
     padding: 11px 22px; font-size: 14px; cursor: pointer; }
+
+  /* ---- ページ一覧（PowerPoint風スライドソーター） ---- */
+  #sorter { position: fixed; inset: 0; z-index: 65; display: none; flex-direction: column;
+    background: rgba(12,12,16,.97); padding: 22px; }
+  #sorter.show { display: flex; }
+  #sorterHead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #sorterHead h2 { margin: 0 auto 0 0; font-size: 18px; }
+  #sorter button { background: #34343c; color: #eee; border: 0; border-radius: 7px; padding: 8px 12px; cursor: pointer; }
+  #sorter button.primary { background: #2b6cb0; }
+  #sorterGrid { overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(172px,1fr));
+    align-content: start; gap: 16px; padding: 20px 2px; }
+  .slideCard { position: relative; min-height: 135px; padding: 6px; border: 2px solid #454550; border-radius: 9px;
+    background: #25252c; cursor: grab; color: #ddd; }
+  .slideCard:hover, .slideCard.sel { border-color: #5ea0ff; }
+  .slideCard.dragover { outline: 3px solid #f6c344; outline-offset: 3px; }
+  .slideCard canvas { width: 100%; aspect-ratio: 16/9; object-fit: contain; display: block; background: white; border-radius: 4px; }
+  .slideCard .slideNo { position: absolute; top: 10px; left: 10px; width: 23px; height: 23px; border-radius: 50%;
+    background: rgba(0,0,0,.7); text-align: center; line-height: 23px; font-size: 11px; }
+  .slideCard .slideLabel { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 7px 2px 1px; font-size: 11px; }
+  .slideCard .blankThumb { aspect-ratio: 16/9; display: grid; place-items: center; background: #fff; color: #555; border-radius: 4px; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -115,6 +136,7 @@
     <div id="textbox" contenteditable="true" spellcheck="false"></div>
   </div>
 </div>
+<div id="gifPlayers" aria-hidden="true"></div>
 
 <div id="drop">
   <h1>PDF プレゼンター <span style="color:#666;font-weight:400">+ ZoomIt風お絵描き</span></h1>
@@ -133,10 +155,12 @@
   <span id="pageInfo" data-tip="先頭 Home / 末尾 End  ·  ホイールでページ送り">– / –</span>
   <button id="next" data-tip="次のページ  ·  → / Space / PgDn / ホイール↓">▶</button>
   <button id="btnAdd" data-tip="白板に新しいページを追加  ·  N">＋頁</button>
+  <button id="btnPages" data-tip="ページ一覧・白板の差込み／削除／並べ替え">一覧</button>
   <div class="sep"></div>
   <button id="btnWb" data-tip="ホワイトボード  ·  W">白板</button>
   <div class="sep"></div>
   <button id="btnLaser" data-tip="1：ポインターモード">1 ポインター</button>
+  <button id="btnPointerHold" data-tip="ポインターを時間経過で消さず、出したままにする  ·  L">常時表示</button>
   <button id="btnDraw" data-tip="2：描画モード">2 描画</button>
   <button id="btnEdit" data-tip="3：編集モード（選択・移動・拡大縮小）">3 編集</button>
   <button id="btnText" data-tip="4：テキスト入力  ·  T">4 T</button>
@@ -155,12 +179,17 @@
    <button id="btnNew" data-tip="現在の画面と前回復元データを消去して新規開始">新規</button>
    <button id="btnShadow" data-tip="範囲内をiPad専用メモとして指定  ·  S">シャドウ</button>
    <button id="btnCopy" data-tip="編集モード：選択したオブジェクトをコピー　Ctrl+C">コピー</button>
-   <button id="btnPaste" data-tip="編集モード：コピーしたオブジェクトを貼り付け　Ctrl+V">貼付</button>
+  <button id="btnPaste" data-tip="編集モード：コピーしたオブジェクトを貼り付け　Ctrl+V">貼付</button>
+  <button id="btnImage" data-tip="画像／GIFファイルを貼り付け">画像/GIF</button>
   <button id="btnSave" data-tip="この画面をPNG保存  ·  Ctrl+S">PNG</button>
   <button id="btnSaveAll" data-tip="全ページをPNGで一括保存">一括PNG</button>
   <button id="btnDraftSave" data-tip="PDF・下書き・iPad専用メモを1ファイルに保存">セット保存</button>
   <button id="btnDraftLoad" data-tip="PDFまたはプレゼンセットを開く  ·  Ctrl+O">セットを開く</button>
+  <button id="btnPackAppend" data-tip="現在の資料を残して別のプレゼンセットを追記">セット追記</button>
   <input type="file" id="draftFile" accept="application/pdf,.pdf,.presentpack,application/json,.json,.present-draft.json" hidden>
+  <input type="file" id="appendPackFile" accept=".presentpack" hidden>
+  <input type="file" id="imageFile" accept="image/*,.gif" hidden>
+  <input type="file" id="pageFile" accept="application/pdf,.pdf" hidden>
   <button id="btnHide" data-tip="メニューを隠す  ·  H（Hでまた出ます）">×</button>
   <div class="sep"></div>
   <span id="remoteDot" data-tip="iPad未接続（server.jsを起動してください）"></span>
@@ -190,6 +219,8 @@
         <tr><td><b>貼り付け画像をクリック</b></td><td>選択後、枠内ドラッグで移動・右下□で拡大縮小</td></tr>
         <tr><td><kbd>1</kbd>〜<kbd>5</kbd></td><td>ポインター／描画／編集／テキスト／送り</td></tr>
         <tr><td><kbd>3</kbd> / <b>編集</b></td><td>全オブジェクトを選択・移動・右下□で拡大縮小</td></tr>
+        <tr><td><b>下書き送出中</b> <kbd>Shift</kbd></td><td>押している間だけ早送り</td></tr>
+        <tr><td><b>下書き送出中</b> <kbd>Ctrl</kbd></td><td>残りを一気に描き切る</td></tr>
       </table>
     </div>
     <div class="col" style="margin-left:34px">
@@ -199,6 +230,7 @@
         <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>&lt;</kbd>/<kbd>&gt;</kbd></td><td>文字を小さく／大きく</td></tr>
         <tr><td><kbd>T</kbd></td><td>テキスト（既存の文字はクリックで再編集）</td></tr>
         <tr><td>ダブルクリック</td><td>その場の文字を編集</td></tr>
+        <tr><td><kbd>L</kbd> / <b>常時表示</b></td><td>ポインターを自動で消さず出したままにする</td></tr>
         <tr><td><kbd>W</kbd></td><td>ホワイトボード</td></tr>
         <tr><td><kbd>N</kbd></td><td>白板に新しいページ</td></tr>
         <tr><td>ホイール / <kbd>←</kbd><kbd>→</kbd></td><td>ページ送り</td></tr>
@@ -224,13 +256,26 @@
   <button id="btnTakeOver">この画面を使う</button>
 </div>
 
+<div id="sorter" aria-modal="true" role="dialog">
+  <div id="sorterHead">
+    <h2>ページ一覧</h2>
+    <button id="sortAppend" class="primary">＋ PDFを末尾に追加</button>
+    <button id="sortReplace">選択ページをPDFで差替え</button>
+    <button id="sortDelete">選択ページを削除</button>
+    <button id="sortInsert">＋ 選択位置へ白板を差込</button>
+    <button id="sortClose">閉じる</button>
+  </div>
+  <div style="margin-top:10px;color:#aaa;font-size:12px">サムネイルをドラッグして順番を変更できます。差替えでは、既存の注釈を残すか選べます。</div>
+  <div id="sorterGrid"></div>
+</div>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
 (() => {
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0804-a";
+  const BUILD = "0810-d";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -250,6 +295,11 @@ const FONT = w => `600 ${w}px "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif`;
 /* 図形はすべて 0〜1 の正規化座標で保持する（＝リサイズしても崩れない・劣化しない） */
 const S = {
   doc: null, pdfPage: 1, pdfPages: 0,
+  /* PDFページは物理ページ番号ではなく、発表用のページリストで管理する。
+     これにより差替え・追加・並べ替え後も、同じidの注釈は一緒に移動する。 */
+  pdfSources: [],             // [{id,name,bytes,doc}]
+  pdfOrder: [],               // [{id,sourceId,sourcePage}]
+  sorterSelectedId: null,
   mode: "pdf",                 // "pdf" | "wb" | "bb"
   wbPage: 1, wbPages: 1,
   bbPage: 1, bbPages: 1,
@@ -265,6 +315,7 @@ const S = {
   kind: "free", start: null, path: null,
   textMode: false, editing: null,
   laserMode: false, mousePos: null, rightClickStart: null, rightClickedInText: false,
+  pointerHold: false,       // trueの間はポインターを時間で消さず、指したまま話せる
   rectErase: null,          // Ctrl+右ドラッグで範囲選択して消す時の始点
   eraserMode: false,        // iPadから指定される消しゴムモード（iPadのペンが消しゴムになる）
   shadowMode: false, shadowSelecting: false,
@@ -317,6 +368,7 @@ function recoveryState() {
     layers: cloneJSON(S.layers), draftLayers: cloneJSON(S.draftLayers), memoLayers: cloneJSON(S.memoLayers),
     color: S.color, width: S.width, textSize: S.textSize,
     tool: S.sendMode ? "send" : S.shadowMode ? "shadow" : S.editMode ? "edit" : S.textMode ? "text" : S.laserMode ? "laser" : "draw",
+    pointerHold: S.pointerHold,
   };
 }
 function scheduleRecoverySave(delay = 450) {
@@ -362,6 +414,9 @@ async function restoreRecoverySnapshot() {
         standardFontDataUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/",
       }).promise;
       S.pdfPages = S.doc.numPages;
+      const sourceId = newPageId();
+      S.pdfSources = [{ id: sourceId, name: S.pdfName, bytes: S.pdfBytes.slice(0), doc: S.doc }];
+      S.pdfOrder = Array.from({ length: S.pdfPages }, (_, i) => ({ id: String(i + 1), sourceId, sourcePage: i + 1 }));
     } else {
       S.doc = null; S.pdfBytes = null; S.pdfPages = 0;
     }
@@ -381,6 +436,7 @@ async function restoreRecoverySnapshot() {
     for (const [id, dataURL] of Object.entries(savedImages || {})) registerImageWithId(id, dataURL, "operator");
     S.sendMode = saved.tool === "send"; S.shadowMode = saved.tool === "shadow";
     S.editMode = saved.tool === "edit"; S.textMode = saved.tool === "text"; S.laserMode = saved.tool === "laser";
+    S.pointerHold = !!saved.pointerHold;
     $("drop").classList.add("hide"); $("bar").classList.remove("hidden");
     wrap.classList.toggle("editing", S.editMode); wrap.classList.toggle("texting", S.textMode);
     wrap.classList.toggle("lasering", S.laserMode); wrap.classList.toggle("drawing", !S.textMode && !S.laserMode);
@@ -526,7 +582,7 @@ function animateLaser() {
 
   /* 道具のアイコンを出す位置。iPadから位置が届いていればそれを優先し、
      届かなくなったらWindowsのマウス位置に戻す。 */
-  const remoteFresh = hoverPos && now - hoverMsgAt < 600;
+  const remoteFresh = !!hoverPos && (S.pointerHold || now - hoverMsgAt < 600);
   const at = remoteFresh ? hoverPos : S.mousePos;
   hctx.clearRect(0, 0, hoverC.width, hoverC.height);
   if (at && !S.textMode) {
@@ -542,9 +598,15 @@ function animateLaser() {
 requestAnimationFrame(animateLaser);
 
 /* ---------- ページ / レイヤー ---------- */
+const newPageId = () => `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+const currentPdfItem = () => S.pdfOrder[S.pdfPage - 1] || null;
+const currentPdfSource = () => {
+  const item = currentPdfItem();
+  return item ? S.pdfSources.find(s => s.id === item.sourceId) || null : null;
+};
 const curPage  = () => S.mode === "pdf" ? S.pdfPage  : S.mode === "wb" ? S.wbPage  : S.bbPage;
-const curTotal = () => S.mode === "pdf" ? S.pdfPages : S.mode === "wb" ? S.wbPages : S.bbPages;
-const layerKey = () => `${S.mode}:${curPage()}`;
+const curTotal = () => S.mode === "pdf" ? (S.pdfOrder.length || S.pdfPages) : S.mode === "wb" ? S.wbPages : S.bbPages;
+const layerKey = () => S.mode === "pdf" ? `pdf:${currentPdfItem()?.id || S.pdfPage}` : `${S.mode}:${curPage()}`;
 const objs = () => (S.layers[layerKey()] ||= []);
 const draftObjs = () => S.draftLayers[layerKey()] || [];
 const memoObjs = () => S.memoLayers[layerKey()] || [];
@@ -652,7 +714,8 @@ function broadcastState() {
     const live = objs();
     ensureObjectIds(live); ensureObjectIds(draftObjs()); ensureObjectIds(memoObjs());
     ws.send(JSON.stringify({
-      t: "state", mode: curModeName(), sendMode: S.sendMode, board: S.mode, page: curPage(), total: curTotal(),
+      t: "state", mode: curModeName(), sendMode: S.sendMode, pointerHold: S.pointerHold,
+      board: S.mode, page: curPage(), total: curTotal(),
       hasPdf: !!S.doc, pdfName: S.pdfName,
       color: S.color, width: S.width, textSize: S.textSize,
       mods: { shift: modState.shift, ctrl: modState.ctrl, alt: modState.alt, tab: S.tab },
@@ -720,6 +783,7 @@ function handleRemoteMessage(msg) {
     else if (cmd === "save")        savePNG();
     else if (cmd === "toggleBar")   toggleBar();
     else if (cmd === "board")       setMode(msg.value);
+    else if (cmd === "pointerHold") setPointerHold(typeof msg.value === "boolean" ? msg.value : !S.pointerHold);
     broadcastState();
     return;
   }
@@ -873,8 +937,9 @@ function pos(e) {
 /* ---------- レイアウト ---------- */
 async function layout() {
   const availW = Math.max(320, innerWidth - 40), availH = Math.max(180, innerHeight - 40);
-  if (S.doc && S.mode === "pdf") {
-    const page = await S.doc.getPage(S.pdfPage);
+  const source = S.mode === "pdf" ? currentPdfSource() : null;
+  if (source?.doc && S.mode === "pdf") {
+    const page = await source.doc.getPage(currentPdfItem().sourcePage);
     const v = page.getViewport({ scale: 1 });
     const s = Math.min(availW / v.width, availH / v.height);
     return { w: Math.floor(v.width * s), h: Math.floor(v.height * s) };
@@ -902,8 +967,9 @@ function sizeCanvases(w, h) {
 async function paintBackground(ctx, w, h) {
   if (S.mode === "wb") { ctx.fillStyle = "#fff";     ctx.fillRect(0, 0, w, h); return; }
   if (S.mode === "bb") { ctx.fillStyle = "#101014";  ctx.fillRect(0, 0, w, h); return; }
-  if (!S.doc)          { ctx.fillStyle = "#fff";     ctx.fillRect(0, 0, w, h); return; }
-  const page = await S.doc.getPage(S.pdfPage);
+  const source = currentPdfSource();
+  if (!source?.doc)    { ctx.fillStyle = "#fff";     ctx.fillRect(0, 0, w, h); return; }
+  const page = await source.doc.getPage(currentPdfItem().sourcePage);
   const base = page.getViewport({ scale: 1 });
   const viewport = page.getViewport({ scale: (w / base.width) * S.dpr });
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -940,7 +1006,17 @@ function clearCtx(ctx, c) {
 }
 
 function textLineOffset(o, index) { return o.lineOffsets?.[index] ?? index; }
-function nativeWrapWidth(o) { return Math.max(40, o.wrapWidth || ((1 - (o.at?.x || 0)) * (o.w0 || S.w) - 16)); }
+function nativeTextAvailableWidth(o) { return Math.max(40, (1 - (o.at?.x || 0)) * (o.w0 || S.w) - 8); }
+function nativeWrapWidth(o) {
+  const available = nativeTextAvailableWidth(o);
+  if (o.boxWidthMode === "auto") {
+    // 自動幅のテキストは、入力欄の一時的な狭いDOM幅を保存してしまっても
+    // 本来の文字幅まで復元する。画面の右端を越える場合だけ折り返す。
+    const natural = o.tw || measureText(o.lines || [""], o.size || S.textSize);
+    return Math.min(available, Math.max(40, o.wrapWidth || 0, natural));
+  }
+  return Math.min(available, Math.max(40, o.wrapWidth || available));
+}
 function nativeTextBoxWidth(o) {
   const limit = nativeWrapWidth(o);
   if (o.boxWidthMode === "fixed") return limit;
@@ -1113,7 +1189,7 @@ function imageTransformMode(o, p) {
   if (p.x >= r.x1 && p.x <= r.x2 && p.y >= r.y1 && p.y <= r.y2) return "move";
   return null;
 }
-function updateImageTransform(p) {
+function updateImageTransform(p, lockAspect = false) {
   const t = S.imageTransform, o = t?.object;
   if (!t || !o) return;
   const dx = (p.x - t.start.x) / S.w, dy = (p.y - t.start.y) / S.h;
@@ -1123,8 +1199,13 @@ function updateImageTransform(p) {
     const ay = Math.max(0, Math.min(1 - h, t.a.y + dy));
     o.a = { x: ax, y: ay }; o.b = { x: ax + w, y: ay + h };
   } else {
-    o.b = { x: Math.max(t.a.x + 24 / S.w, Math.min(1, t.b.x + dx)),
-            y: Math.max(t.a.y + 24 / S.h, Math.min(1, t.b.y + dy)) };
+    let x=Math.max(t.a.x+24/S.w,Math.min(1,t.b.x+dx)), y=Math.max(t.a.y+24/S.h,Math.min(1,t.b.y+dy));
+    if (lockAspect) {
+      const ratio=(t.b.x-t.a.x)/(t.b.y-t.a.y), w=x-t.a.x, h=y-t.a.y;
+      if (Math.abs(w)>=Math.abs(h*ratio)) y=Math.max(t.a.y+24/S.h,Math.min(1,t.a.y+w/ratio));
+      else x=Math.max(t.a.x+24/S.w,Math.min(1,t.a.x+h*ratio));
+    }
+    o.b={x,y};
   }
   redraw(); broadcastState();
 }
@@ -1212,9 +1293,12 @@ function updateObjectTransform(p) {
 }
 function copySelectedObjects() {
   if (!S.editMode) return toast("コピーは編集モードで使えます");
-  const picked = S.selectedObjects.filter(o => objs().includes(o) && !o.shadow);
+  const picked = S.selectedObjects.filter(o => editableObjects().includes(o));
   if (!picked.length) return toast("コピーするオブジェクトを選択してください");
-  S.objectClipboard = cloneJSON(picked).map(o => { delete o.oid; return o; });
+  S.objectClipboard = picked.map(o => {
+    const object=cloneJSON(o); delete object.oid;
+    return { object, layer:memoObjs().includes(o) ? "memo" : draftObjs().includes(o) ? "draft" : o.shadow ? "shadow" : "live" };
+  });
   toast(`${S.objectClipboard.length}個をコピーしました（別ページへ貼り付けできます）`);
 }
 function pasteSelectedObjects() {
@@ -1222,10 +1306,16 @@ function pasteSelectedObjects() {
   if (!S.objectClipboard.length) return toast("先に編集モードでオブジェクトをコピーしてください");
   pushUndo();
   const offset = 16;
-  const copied = S.objectClipboard.map(o => translatedObject(o, offset, offset));
-  for (const o of copied) delete o.oid;
-  objs().push(...copied);
-  S.selectedObjects = copied;
+  const copied = S.objectClipboard.map(entry => {
+    const object=translatedObject(entry.object || entry, offset, offset); delete object.oid;
+    return { object, layer:entry.layer || (object.shadow ? "shadow" : "live") };
+  });
+  for (const {object,layer} of copied) {
+    if (layer === "memo") (S.memoLayers[layerKey()] ||= []).push(object);
+    else if (layer === "draft") (S.draftLayers[layerKey()] ||= []).push(object);
+    else { if (layer === "shadow") object.shadow=true; objs().push(object); }
+  }
+  S.selectedObjects = copied.map(x => x.object);
   redraw(); broadcastState();
   toast(`${copied.length}個を貼り付けました`);
 }
@@ -1548,7 +1638,7 @@ wrap.addEventListener("pointermove", e => {
     sctx.lineWidth=2;sctx.setLineDash([7,4]);sctx.strokeRect(S.start.x,S.start.y,p.x-S.start.x,p.y-S.start.y);
     sctx.fillRect(S.start.x,S.start.y,p.x-S.start.x,p.y-S.start.y);sctx.restore();return;
   }
-  if (S.imageTransform) { updateImageTransform(p); return; }
+  if (S.imageTransform) { updateImageTransform(p, e.shiftKey); return; }
 
   if (S.drawing && S.shadowSelecting) {
     clearCtx(vctx, preC);
@@ -1767,6 +1857,7 @@ function registerImage(dataURL) {
 
 function registerImageWithId(id, dataURL, audience = "public") {
   const el = new Image();
+  if (/^data:image\/gif/i.test(dataURL)) { el.alt=""; $("gifPlayers").appendChild(el); }
   el.onload = () => redraw();
   el.src = dataURL;
   imageStore.set(id, { dataURL, el });
@@ -1774,6 +1865,9 @@ function registerImageWithId(id, dataURL, audience = "public") {
   sendImagesFor([{ type: "image", imgId: id }], audience);
   return id;
 }
+setInterval(() => {
+  if ([...imageStore.values()].some(rec => /^data:image\/gif/i.test(rec.dataURL))) redraw();
+}, 33);
 
 function sendImagesFor(list, audience = "public") {
   if (!ws || ws.readyState !== 1 || passive) return;
@@ -1859,9 +1953,14 @@ async function savePresentationPack() {
     for (const list of Object.values(layers)) for (const o of list) if (o.type === "image") used.add(o.imgId);
   const images = {};
   for (const id of used) { const rec = imageStore.get(id); if (rec) images[id] = rec.dataURL; }
+  const deck = {
+    sources: S.pdfSources.map((src, index) => ({ id: src.id, name: src.name, base: index === 0,
+      bytes: index === 0 ? null : arrayBufferToBase64(src.bytes) })),
+    order: S.pdfOrder.map(p => ({ ...p })),
+  };
   const manifest = {
-    format: "pdf-presenter-pack", version: 3, createdAt: new Date().toISOString(),
-    pdfName: S.pdfName, liveLayers, draftLayers, memoLayers, images,
+    format: "pdf-presenter-pack", version: 4, createdAt: new Date().toISOString(),
+    pdfName: S.pdfName, liveLayers, draftLayers, memoLayers, images, deck,
     state: { mode: S.mode, pdfPage: S.pdfPage, wbPage: S.wbPage, wbPages: S.wbPages,
              bbPage: S.bbPage, bbPages: S.bbPages },
   };
@@ -1905,6 +2004,17 @@ async function loadDraftData(file) {
   }
 }
 
+function arrayBufferToBase64(buf) {
+  const u8 = new Uint8Array(buf); let binary = ""; const chunk = 0x8000;
+  for (let i = 0; i < u8.length; i += chunk) binary += String.fromCharCode(...u8.subarray(i, i + chunk));
+  return btoa(binary);
+}
+function base64ToArrayBuffer(base64) {
+  const binary = atob(base64), u8 = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) u8[i] = binary.charCodeAt(i);
+  return u8.buffer;
+}
+
 async function loadPresentationPack(file) {
   try {
     let raw = await file.arrayBuffer(), u8 = new Uint8Array(raw);
@@ -1917,7 +2027,7 @@ async function loadPresentationPack(file) {
     const metaLen = new DataView(raw, 8, 4).getUint32(0, true);
     if (metaLen <= 0 || 12 + metaLen > u8.length) throw new Error("セットファイルが壊れています");
     const data = JSON.parse(new TextDecoder().decode(u8.slice(12, 12 + metaLen)));
-    if (data.format !== "pdf-presenter-pack" || ![2, 3].includes(data.version)) throw new Error("対応していないセット版です");
+    if (data.format !== "pdf-presenter-pack" || ![2, 3, 4].includes(data.version)) throw new Error("対応していないセット版です");
     const pdfBytes = u8.slice(12 + metaLen);
 
     S.layers = {}; S.draftLayers = {}; S.memoLayers = {}; S.undo = [];
@@ -1927,13 +2037,29 @@ async function loadPresentationPack(file) {
     imageStore.clear(); sentImages = new Set();
     if (pdfBytes.length) {
       await loadPDF(new File([pdfBytes], data.pdfName || "presentation.pdf", { type: "application/pdf" }));
+      // 旧セット(v2/v3)は pdf:ページ番号 をキーにしているため、読み込み時だけ互換IDを使う
+      if (data.version <= 3) S.pdfOrder.forEach((item, i) => { item.id = String(i + 1); });
+      if (data.version === 4 && data.deck?.sources?.length) {
+        const savedSources = data.deck.sources;
+        const base = savedSources.find(s => s.base) || savedSources[0];
+        S.pdfSources[0].id = base.id; S.pdfSources[0].name = base.name || S.pdfName;
+        for (const src of savedSources.filter(s => !s.base && s.bytes)) {
+          const bytes = base64ToArrayBuffer(src.bytes);
+          const doc = await pdfjsLib.getDocument({ data: bytes.slice(0), standardFontDataUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/" }).promise;
+          S.pdfSources.push({ id: src.id, name: src.name || "追加PDF", bytes, doc });
+        }
+        const valid = new Set(S.pdfSources.map(s => s.id));
+        S.pdfOrder = (data.deck.order || []).filter(p => valid.has(p.sourceId));
+        if (!S.pdfOrder.length) S.pdfOrder = Array.from({ length: S.doc.numPages }, (_, i) => ({ id: newPageId(), sourceId: S.pdfSources[0].id, sourcePage: i + 1 }));
+        S.pdfPages = S.pdfOrder.length;
+      }
       if (data.state?.mode === "wb" || data.state?.mode === "bb") S.mode = data.state.mode;
     } else {
       S.doc = null; S.pdfBytes = null; S.pdfPages = 0;
       S.mode = data.state?.mode === "bb" ? "bb" : "wb";
       $("drop").classList.add("hide"); $("bar").classList.remove("hidden"); wrap.classList.add("drawing");
     }
-    if (data.version === 3) {
+    if (data.version >= 3) {
       // セットを開くと、前回の通常描画も既存下書きもすべて灰色下書きへ変換する
       S.layers = {};
       S.draftLayers = {};
@@ -1961,6 +2087,32 @@ async function loadPresentationPack(file) {
   } catch (err) {
     toast("セットを開けませんでした: " + err.message);
   }
+}
+
+async function appendPresentationPack(file) {
+  try {
+    let raw=await file.arrayBuffer(),u8=new Uint8Array(raw);
+    if(u8[0]===0x1f&&u8[1]===0x8b) raw=await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer(),u8=new Uint8Array(raw);
+    if(new TextDecoder().decode(u8.slice(0,8))!=="PDFPRES2")throw new Error("対応していないセット形式です");
+    const metaLen=new DataView(raw,8,4).getUint32(0,true),data=JSON.parse(new TextDecoder().decode(u8.slice(12,12+metaLen))),pdfBytes=u8.slice(12+metaLen);
+    if(data.format!=="pdf-presenter-pack"||![2,3,4].includes(data.version))throw new Error("対応していないセット版です");
+    const sourceMap=new Map(), pageMap=new Map();
+    const addSource=async(oldId,name,bytes)=>{if(!bytes?.length)return;const id=newPageId(),doc=await pdfjsLib.getDocument({data:bytes.slice(0),standardFontDataUrl:"https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/"}).promise;S.pdfSources.push({id,name:name||"追加セット",bytes:bytes.slice(0),doc});sourceMap.set(oldId,id);return doc};
+    if(pdfBytes.length){
+      const sources=data.deck?.sources||[{id:"base",name:data.pdfName,base:true}];const base=sources.find(s=>s.base)||sources[0];await addSource(base.id,base.name||data.pdfName,pdfBytes.buffer);
+      for(const src of sources)if(!src.base&&src.bytes)await addSource(src.id,src.name,base64ToArrayBuffer(src.bytes));
+      const order=data.deck?.order||[];
+      if(order.length)for(const item of order){const sourceId=sourceMap.get(item.sourceId);if(!sourceId)continue;const id=newPageId();pageMap.set(`pdf:${item.id}`,`pdf:${id}`);S.pdfOrder.push({id,sourceId,sourcePage:item.sourcePage})}
+      else {const sourceId=[...sourceMap.values()][0],src=S.pdfSources.find(s=>s.id===sourceId);for(let i=1;i<=src.doc.numPages;i++){const id=newPageId();pageMap.set(`pdf:${i}`,`pdf:${id}`);S.pdfOrder.push({id,sourceId,sourcePage:i})}}
+      S.pdfPages=S.pdfOrder.length;
+    }
+    const wbOffset=S.wbPages, wbCount=Math.max(1,data.state?.wbPages||1), mapKey=key=>key.startsWith("wb:")?`wb:${wbOffset+(+key.slice(3)||1)}`:pageMap.get(key)||null;
+    const merge=(source,target)=>{for(const [key,list] of Object.entries(source||{})){const dest=mapKey(key);if(dest)(target[dest]||=[]).push(...cloneJSON(list))}};
+    // 追記セットの通常描画は既存仕様どおり下書きとして取り込む。
+    merge(data.liveLayers||data.layers,S.draftLayers);merge(data.draftLayers,S.draftLayers);merge(data.memoLayers||data.memos,S.memoLayers);S.wbPages+=wbCount;
+    for(const [id,url] of Object.entries(data.images||{})){const next=`import-${newPageId()}-${id}`;registerImageWithId(next,url,"operator");for(const store of [S.draftLayers,S.memoLayers])for(const list of Object.values(store))for(const o of list)if(o.imgId===id)o.imgId=next}
+    ensureDraftIds(S.draftLayers);ensureDraftIds(S.memoLayers);scheduleRecoverySave();await render();broadcastState();toast(`セットを追記しました：PDF ${pageMap.size}頁・白板 ${wbCount}頁`);
+  }catch(err){toast("セットを追記できませんでした: "+err.message)}
 }
 
 function openProjectFile(file) {
@@ -2029,6 +2181,10 @@ function removeReplayedDraftEntry(key, entry) {
 }
 
 const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+/* 送出中に手元のキーで速さを変える。話が押している時に長い下書きを待たずに済ませられる。
+   Shift＝早送り、Ctrl＝残りを一気に描き切る（押している間だけ効く） */
+const REPLAY_FAST_RATE = 6;
+function replayRate() { return modState.ctrl ? Infinity : modState.shift ? REPLAY_FAST_RATE : 1; }
 function replayDuration(o) {
   if (o.type === "free") return Math.min(1900, Math.max(420, (o.pts?.length || 2) * 18));
   if (o.type === "text") return Math.min(2600, Math.max(500, (o.lines || []).join("\n").length * 55));
@@ -2060,9 +2216,12 @@ function replayStartPoint(o) {
 }
 async function prepareReplayOnDisplay(o) {
   if (passive || !ws || ws.readyState !== 1) return;
+  // ペン先が書き出し位置へ寄っていく助走も、早送り／一気送りに合わせて縮める
+  const rate = replayRate(), instant = rate === Infinity;
+  const duration = instant ? 0 : Math.round(180 / rate);
   ws.send(JSON.stringify({ t: "replayLive", prepare: true, start: replayStartPoint(o),
-                           hideOnly: o.type === "text", duration: 180 }));
-  if (o.type !== "text") await new Promise(resolve => setTimeout(resolve, 190));
+                           hideOnly: o.type === "text" || instant, duration }));
+  if (!instant && o.type !== "text") await new Promise(resolve => setTimeout(resolve, duration + 10));
 }
 let lastReplayBroadcast = 0;
 function broadcastReplayProgress(o, p, force = false) {
@@ -2081,9 +2240,13 @@ function drawReplayProgress(o, p) {
   vctx.restore();
 }
 async function animateDraftObject(o) {
-  const duration = replayDuration(o), start = performance.now();
+  // 経過時刻からではなく1フレームずつ進捗を積む。途中でキーを離しても速さが飛ばない
+  const duration = replayDuration(o);
+  let p = 0, last = performance.now();
   while (true) {
-    const p = Math.min(1, (performance.now() - start) / duration);
+    const now = performance.now(), rate = replayRate();
+    p = rate === Infinity ? 1 : Math.min(1, p + (now - last) / duration * rate);
+    last = now;
     drawReplayProgress(o, p);
     broadcastReplayProgress(o, p, p >= 1);
     if (p >= 1) break;
@@ -2156,18 +2319,28 @@ function openText(p, seed = "", size = null, boxWidth = null, boxWidthMode = "au
   textbox.style.display = "block";
   textbox.style.left = p.x + "px";
   textbox.style.top = (p.y - px * 0.72) + "px";
-  textbox.style.width = boxWidthMode === "fixed" ? width + "px" : "max-content";
+  textbox.style.width = width + "px";
   textbox.style.maxWidth = width + "px";
   textbox.style.color = S.color;
   textbox.style.font = FONT(px);
   textbox.textContent = seed;
   textbox.dataset.x = p.x; textbox.dataset.y = p.y; textbox.dataset.size = px;
   textbox.dataset.wrapWidth = width; textbox.dataset.boxWidthMode = boxWidthMode;
+  fitTextboxToText();
   setTimeout(() => {
     textbox.focus();
     const r = document.createRange(); r.selectNodeContents(textbox); r.collapse(false);
     const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
   }, 0);
+}
+
+function fitTextboxToText() {
+  if (textbox.style.display !== "block" || textbox.dataset.boxWidthMode === "fixed") return;
+  const x = +textbox.dataset.x || 0;
+  const size = +textbox.dataset.size || S.textSize;
+  const limit = Math.max(40, +textbox.dataset.wrapWidth || S.w - x - 8);
+  const natural = measureText(textbox.innerText.replace(/\n+$/, "").split("\n"), size);
+  textbox.style.width = Math.min(limit, Math.max(40, natural + 4)) + "px";
 }
 
 function editText(o, target = null) {
@@ -2186,7 +2359,7 @@ function commitText() {
   if (textbox.style.display !== "block") return;
   const raw = textbox.innerText.replace(/ /g, " ").replace(/\n+$/, "");
   const x = +textbox.dataset.x, y = +textbox.dataset.y, size = +textbox.dataset.size;
-  const maxWrapWidth = Math.max(40, +textbox.dataset.wrapWidth || S.w - x - 16);
+  const maxWrapWidth = Math.max(40, +textbox.dataset.wrapWidth || S.w - x - 8);
   textbox.style.display = "none"; textbox.textContent = "";
   const wasEditing = S.editing; S.editing = null;
   if (!raw.trim()) { if (!wasEditing) return; redraw(); return; }
@@ -2215,6 +2388,7 @@ textbox.addEventListener("keydown", e => {
   }
 });
 textbox.addEventListener("blur", commitText);
+textbox.addEventListener("input", fitTextboxToText);
 wrap.addEventListener("dblclick", e => {
   if (e.target === textbox || e.button !== 0) return;
   const o = pickShadow(pos(e));
@@ -2401,6 +2575,14 @@ function setLaserMode(on) {
   updateUI(); broadcastState();
 }
 
+/* ポインターは普段、動きが止まると自動で消える。指したまま説明したい時にここをONにすると
+   次に動かすまで出したままになる（Windows側の表示とdisplayの両方） */
+function setPointerHold(on) {
+  S.pointerHold = on;
+  updateUI(); broadcastState();
+  toast(on ? "ポインターを出したままにします" : "ポインターは自動で消えます");
+}
+
 function setEditMode(on) {
   commitText(); S.editMode=on; S.shadowMode=false; S.selectedImage=null;
   if(on){disableSendMode();S.textMode=false;S.laserMode=false;toast("編集モード：描画・下書き・シャドウを選択／移動／右下□で拡大縮小");}
@@ -2434,6 +2616,9 @@ async function loadPDF(file) {
       standardFontDataUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/",
     }).promise;
     S.pdfPages = S.doc.numPages; S.pdfPage = 1; S.mode = "pdf"; S.pdfName = file.name;
+    const sourceId = newPageId();
+    S.pdfSources = [{ id: sourceId, name: file.name, bytes: S.pdfBytes.slice(0), doc: S.doc }];
+    S.pdfOrder = Array.from({ length: S.doc.numPages }, (_, i) => ({ id: newPageId(), sourceId, sourcePage: i + 1 }));
     for (const k of Object.keys(S.layers)) if (k.startsWith("pdf:")) delete S.layers[k];
     S.draftLayers = {};
     S.memoLayers = {};
@@ -2448,6 +2633,141 @@ async function loadPDF(file) {
   } catch (err) {
     toast("PDFを開けませんでした: " + err.message);
   }
+}
+
+/* ---------- ページ一覧 / PDFページ構成 ---------- */
+let pageFileAction = null; // { type:"append" } | { type:"replace", id }
+
+async function addPdfToDeck(file, replaceId = null) {
+  if (!HAS_PDFJS) return;
+  const bytes = await file.arrayBuffer();
+  const doc = await pdfjsLib.getDocument({
+    data: bytes.slice(0),
+    standardFontDataUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/",
+  }).promise;
+  const sourceId = newPageId();
+  S.pdfSources.push({ id: sourceId, name: file.name, bytes: bytes.slice(0), doc });
+  const inserted = Array.from({ length: doc.numPages }, (_, i) => ({ id: newPageId(), sourceId, sourcePage: i + 1 }));
+
+  if (replaceId) {
+    const at = S.pdfOrder.findIndex(p => p.id === replaceId);
+    if (at < 0) throw new Error("差替え対象のページが見つかりません");
+    const keepNotes = confirm("現在のページの書込みを、差替え後の先頭ページへ引き継ぎますか？\n\n［OK］引き継ぐ　［キャンセル］書込みを消す");
+    const old = S.pdfOrder[at];
+    if (keepNotes) inserted[0].id = old.id;
+    else {
+      delete S.layers[`pdf:${old.id}`];
+      delete S.draftLayers[`pdf:${old.id}`];
+      delete S.memoLayers[`pdf:${old.id}`];
+    }
+    S.pdfOrder.splice(at, 1, ...inserted);
+    S.pdfPage = at + 1;
+    toast(`${file.name} の ${doc.numPages}ページで差替えました`);
+  } else {
+    S.pdfOrder.push(...inserted);
+    S.pdfPage = S.pdfOrder.length - inserted.length + 1;
+    toast(`${file.name} の ${doc.numPages}ページを末尾に追加しました`);
+  }
+  S.pdfPages = S.pdfOrder.length;
+  S.mode = "pdf";
+  scheduleRecoverySave();
+  await render(); broadcastState(); renderSorter();
+}
+
+function openSorter() {
+  if (S.mode === "wb") S.sorterSelectedId = `wb:${S.wbPage}`;
+  else {
+    if (!S.pdfOrder.length) return toast("先にPDFを読み込むか、白板を開いてください");
+    S.sorterSelectedId ||= currentPdfItem()?.id || S.pdfOrder[0]?.id;
+  }
+  $("sortAppend").style.display = S.mode === "wb" ? "none" : "";
+  $("sortReplace").style.display = S.mode === "wb" ? "none" : "";
+  $("sortInsert").style.display = S.mode === "wb" ? "" : "none";
+  $("sorterHead").querySelector("h2").textContent = S.mode === "wb" ? "ホワイトボード一覧" : "ページ一覧";
+  $("sorter").classList.add("show");
+  renderSorter();
+}
+function closeSorter() { $("sorter").classList.remove("show"); }
+
+function renderSorter() {
+  const grid = $("sorterGrid");
+  if (!grid || !$("sorter").classList.contains("show")) return;
+  grid.textContent = "";
+  if (S.mode === "wb") return renderWhiteboardSorter(grid);
+  S.pdfOrder.forEach((item, index) => {
+    const src = S.pdfSources.find(s => s.id === item.sourceId);
+    const card = document.createElement("div");
+    card.className = "slideCard" + (item.id === S.sorterSelectedId ? " sel" : "");
+    card.draggable = true; card.dataset.id = item.id;
+    card.innerHTML = `<span class="slideNo">${index + 1}</span><canvas></canvas><span class="slideLabel">${src?.name || "PDF"} — ${item.sourcePage}頁</span>`;
+    card.onclick = () => { S.sorterSelectedId = item.id; renderSorter(); };
+    card.ondblclick = async () => { S.pdfPage = index + 1; S.mode = "pdf"; closeSorter(); await render(); broadcastState(); };
+    card.ondragstart = e => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", item.id); };
+    card.ondragover = e => { e.preventDefault(); card.classList.add("dragover"); };
+    card.ondragleave = () => card.classList.remove("dragover");
+    card.ondrop = async e => {
+      e.preventDefault(); card.classList.remove("dragover");
+      const fromId = e.dataTransfer.getData("text/plain"), from = S.pdfOrder.findIndex(p => p.id === fromId), to = S.pdfOrder.findIndex(p => p.id === item.id);
+      if (from < 0 || to < 0 || from === to) return;
+      const [moved] = S.pdfOrder.splice(from, 1); S.pdfOrder.splice(to, 0, moved);
+      S.pdfPage = S.pdfOrder.findIndex(p => p.id === moved.id) + 1;
+      S.pdfPages = S.pdfOrder.length; scheduleRecoverySave(); renderSorter(); await render(); broadcastState();
+    };
+    grid.appendChild(card);
+    drawSorterThumb(card.querySelector("canvas"), item, src);
+  });
+}
+function remapWhiteboardPages(order) {
+  for (const store of [S.layers, S.draftLayers, S.memoLayers]) {
+    const moved = {};
+    order.forEach((oldPage, index) => { const oldKey=`wb:${oldPage}`, newKey=`wb:${index+1}`; if (store[oldKey]) moved[newKey]=store[oldKey]; });
+    for (const key of Object.keys(store)) if (key.startsWith("wb:")) delete store[key];
+    Object.assign(store, moved);
+  }
+  S.wbPages=order.length;
+}
+async function renderWhiteboardSorter(grid) {
+  for(let page=1;page<=S.wbPages;page++) {
+    const id=`wb:${page}`, card=document.createElement("div");
+    card.className="slideCard"+(id===S.sorterSelectedId?" sel":""); card.draggable=true; card.dataset.id=id;
+    card.innerHTML=`<span class="slideNo">${page}</span><canvas></canvas><span class="slideLabel">ホワイトボード ${page}</span>`;
+    card.onclick=()=>{S.sorterSelectedId=id;renderSorter()};
+    card.ondblclick=async()=>{S.wbPage=page;S.mode="wb";closeSorter();await render();broadcastState()};
+    card.ondragstart=e=>e.dataTransfer.setData("text/plain",id);
+    card.ondragover=e=>{e.preventDefault();card.classList.add("dragover")};card.ondragleave=()=>card.classList.remove("dragover");
+    card.ondrop=async e=>{e.preventDefault();card.classList.remove("dragover");const from=+(e.dataTransfer.getData("text/plain").split(":")[1]),to=page;if(!from||from===to)return;const order=Array.from({length:S.wbPages},(_,i)=>i+1),[moved]=order.splice(from-1,1);order.splice(to-1,0,moved);remapWhiteboardPages(order);S.wbPage=order.indexOf(moved)+1;S.sorterSelectedId=`wb:${S.wbPage}`;scheduleRecoverySave();renderSorter();await render();broadcastState()};
+    grid.appendChild(card); const c=card.querySelector("canvas"); c.width=300;c.height=169;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.fillStyle="#999";x.font="16px sans-serif";x.fillText(`白板 ${page}`,12,24);
+  }
+}
+async function insertWhiteboardPage() {
+  const at=Math.max(1,Math.min(S.wbPages+1,+(S.sorterSelectedId||"wb:1").split(":")[1]||1));
+  const order=Array.from({length:S.wbPages},(_,i)=>i+1);order.splice(at-1,0,0);remapWhiteboardPages(order);S.wbPage=at;S.sorterSelectedId=`wb:${at}`;scheduleRecoverySave();renderSorter();await render();broadcastState();toast(`白板を ${at} ページ目へ差し込みました`);
+}
+
+async function drawSorterThumb(canvas, item, source) {
+  if (!source?.doc) return;
+  try {
+    const page = await source.doc.getPage(item.sourcePage), base = page.getViewport({ scale: 1 });
+    const w = 300, scale = w / base.width, vp = page.getViewport({ scale });
+    canvas.width = Math.ceil(vp.width); canvas.height = Math.ceil(vp.height);
+    await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+  } catch (_) { /* サムネイル失敗は本体表示に影響させない */ }
+}
+
+async function deleteSorterPage() {
+  if (S.mode === "wb") {
+    const at=+(S.sorterSelectedId||"wb:0").split(":")[1]; if(!at)return toast("削除する白板を選んでください");
+    if(S.wbPages===1)return toast("最後の白板ページは削除できません");
+    if(!confirm("選択した白板と書込みを削除します。よろしいですか？"))return;
+    const order=Array.from({length:S.wbPages},(_,i)=>i+1).filter(p=>p!==at);remapWhiteboardPages(order);S.wbPage=Math.min(at,S.wbPages);S.sorterSelectedId=`wb:${S.wbPage}`;scheduleRecoverySave();renderSorter();await render();broadcastState();return;
+  }
+  const id = S.sorterSelectedId, at = S.pdfOrder.findIndex(p => p.id === id);
+  if (at < 0) return toast("削除するページを選んでください");
+  if (S.pdfOrder.length === 1) return toast("PDFの最後の1ページは削除できません");
+  if (!confirm("選択ページを削除します。書込みも削除されます。よろしいですか？")) return;
+  S.pdfOrder.splice(at, 1); delete S.layers[`pdf:${id}`]; delete S.draftLayers[`pdf:${id}`]; delete S.memoLayers[`pdf:${id}`];
+  S.pdfPage = Math.min(at + 1, S.pdfOrder.length); S.sorterSelectedId = S.pdfOrder[S.pdfPage - 1].id; S.pdfPages = S.pdfOrder.length;
+  scheduleRecoverySave(); renderSorter(); await render(); broadcastState();
 }
 
 /* ---------- UI ---------- */
@@ -2472,6 +2792,7 @@ function updateUI() {
   $("btnDraw").classList.toggle("on", !S.textMode && !S.editMode && !S.laserMode && !S.shadowMode && !S.sendMode);
   $("btnEdit").classList.toggle("on", S.editMode);
   $("btnLaser").classList.toggle("on", S.laserMode);
+  $("btnPointerHold").classList.toggle("on", S.pointerHold);
   $("btnSend").classList.toggle("on", S.sendMode);
   $("btnShadow").classList.toggle("on", S.shadowMode);
   $("btnAdd").disabled = S.mode === "pdf";
@@ -2490,7 +2811,7 @@ async function startNewPresentation() {
   recoveryReady = false;
   try { await clearRecoverySnapshot(); }
   catch (err) { recoveryReady = true; return toast("復元データを消去できませんでした: " + err.message); }
-  S.doc = null; S.pdfBytes = null; S.pdfName = "presentation.pdf"; S.pdfPage = 1; S.pdfPages = 0;
+  S.doc = null; S.pdfBytes = null; S.pdfName = "presentation.pdf"; S.pdfPage = 1; S.pdfPages = 0; S.pdfSources = []; S.pdfOrder = [];
   S.mode = "wb"; S.wbPage = S.wbPages = 1; S.bbPage = S.bbPages = 1;
   S.layers = {}; S.draftLayers = {}; S.memoLayers = {}; S.undo = [];
   S.selectedObjects = []; S.selectedImage = null; S.selectedShadow = null; S.objectClipboard = [];
@@ -2531,6 +2852,7 @@ document.addEventListener("drop", e => {
 $("prev").onclick = () => goPage(curPage() - 1);
 $("next").onclick = () => goPage(curPage() + 1);
 $("btnAdd").onclick = addPage;
+$("btnPages").onclick = openSorter;
 $("btnWb").onclick = () => setMode("wb");
 $("thin").onclick = () => setWidth(S.width - 1);
 $("thick").onclick = () => setWidth(S.width + 1);
@@ -2538,6 +2860,7 @@ $("btnDraw").onclick = setDrawMode;
 $("btnText").onclick = () => setTextMode(!S.textMode);
 $("btnEdit").onclick = () => setEditMode(!S.editMode);
 $("btnLaser").onclick = () => setLaserMode(!S.laserMode);
+$("btnPointerHold").onclick = () => setPointerHold(!S.pointerHold);
 $("btnSend").onclick = () => setSendMode(!S.sendMode);
 $("btnClear").onclick = clearPage;
 $("btnNew").onclick = startNewPresentation;
@@ -2545,14 +2868,33 @@ $("btnUndo").onclick = undo;
 $("btnShadow").onclick = () => setShadowMode(!S.shadowMode);
 $("btnCopy").onclick = copySelectedObjects;
 $("btnPaste").onclick = pasteSelectedObjects;
+$("btnImage").onclick = () => $("imageFile").click();
 $("btnSave").onclick = savePNG;
 $("btnSaveAll").onclick = saveAllPNG;
 $("btnDraftSave").onclick = savePresentationPack;
 $("btnDraftLoad").onclick = () => $("draftFile").click();
+$("btnPackAppend").onclick = () => $("appendPackFile").click();
+$("sortClose").onclick = closeSorter;
+$("sortAppend").onclick = () => { pageFileAction = { type: "append" }; $("pageFile").click(); };
+$("sortReplace").onclick = () => {
+  if (!S.sorterSelectedId) return toast("差替えるページを選んでください");
+  pageFileAction = { type: "replace", id: S.sorterSelectedId }; $("pageFile").click();
+};
+$("sortDelete").onclick = deleteSorterPage;
+$("sortInsert").onclick = insertWhiteboardPage;
+$("sorter").onclick = e => { if (e.target === $("sorter")) closeSorter(); };
+$("pageFile").onchange = async e => {
+  const file = e.target.files[0], action = pageFileAction; e.target.value = ""; pageFileAction = null;
+  if (!file || !action) return;
+  try { await addPdfToDeck(file, action.type === "replace" ? action.id : null); }
+  catch (err) { toast("PDFを追加できませんでした: " + err.message); }
+};
 $("draftFile").onchange = e => {
   if (e.target.files[0]) openProjectFile(e.target.files[0]);
   e.target.value = "";
 };
+$("appendPackFile").onchange = e => { if(e.target.files[0])appendPresentationPack(e.target.files[0]); e.target.value=""; };
+$("imageFile").onchange = e => { const f=e.target.files[0];e.target.value="";if(!f)return;const r=new FileReader();r.onload=()=>pasteImage(r.result);r.readAsDataURL(f); };
 $("btnHide").onclick = toggleBar;
 $("btnHelp").onclick = () => $("help").classList.add("show");
 $("help").onclick = () => $("help").classList.remove("show");
@@ -2588,6 +2930,7 @@ addEventListener("keydown", e => {
     case "Home": goPage(1); return;
     case "End":  goPage(curTotal()); return;
     case "Escape":
+      if ($("sorter").classList.contains("show")) return closeSorter();
       if ($("help").classList.contains("show")) return $("help").classList.remove("show");
       if (S.textMode) return setTextMode(false);
       if (document.fullscreenElement) document.exitFullscreen();
@@ -2614,7 +2957,9 @@ addEventListener("keydown", e => {
     S.memoLayers[layerKey()]=memoObjs().filter(o=>!selected.has(o));
     S.selectedObjects=[];redraw();broadcastState();return;
   }
+  if (k === "l") return setPointerHold(!S.pointerHold);
   if (k === "w") return setMode("wb");
+  if (k === "g") return openSorter();
   if (k === "n") return addPage();
   if (k === "h") return toggleBar();
   if (k === "f") return void (document.fullscreenElement

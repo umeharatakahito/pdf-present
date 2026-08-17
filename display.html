@@ -12,10 +12,12 @@
   #status{position:fixed;right:12px;bottom:10px;color:#aaa;background:#18181ccc;border-radius:14px;
     padding:5px 10px;font:12px system-ui;opacity:.85;transition:opacity .3s}
   #status.ok{opacity:0}
+  #gifPlayers{position:fixed;width:1px;height:1px;overflow:hidden;left:-2px;top:-2px;opacity:0;pointer-events:none}
 </style>
 </head>
 <body>
 <div id="wrap"><div id="surface"><canvas id="base"></canvas><canvas id="live"></canvas><canvas id="cursor"></canvas></div></div>
+<div id="gifPlayers" aria-hidden="true"></div>
 <div id="status">接続中…</div>
 <script>
 (() => {
@@ -23,7 +25,7 @@
 const BUILD="0802-t";
 const surface=document.getElementById("surface"), base=document.getElementById("base"), live=document.getElementById("live"), cursor=document.getElementById("cursor");
 const bctx=base.getContext("2d"), lctx=live.getContext("2d"), cctx=cursor.getContext("2d"), status=document.getElementById("status");
-let R={w:1280,h:720,aspect:16/9}, bg=null, objs=[], images=new Map(), mode="draw", sendMode=false, pointerWidth=4, viewKey="";
+let R={w:1280,h:720,aspect:16/9}, bg=null, objs=[], images=new Map(), mode="draw", sendMode=false, pointerHold=false, pointerWidth=4, viewKey="";
 let liveObject=null, replayShowing=false, replayApproach=null, cursors=new Map(), laserTrails=new Map(), ws=null, retry=null, frame=0;
 const toP=p=>({x:p.x*R.w,y:p.y*R.h}), scaleOf=o=>R.w/(o.w0||R.w);
 
@@ -57,6 +59,7 @@ function redraw(){
   if(bg)bctx.drawImage(bg,0,0,R.w,R.h);else{bctx.fillStyle="#fff";bctx.fillRect(0,0,R.w,R.h)}
   for(const o of objs)drawObject(bctx,o);
 }
+setInterval(()=>{if([...images.values()].some(img=>img.src.startsWith("data:image/gif")))redraw()},33);
 function drawLive(){lctx.save();lctx.setTransform(1,0,0,1,0,0);lctx.clearRect(0,0,live.width,live.height);lctx.restore();if(liveObject)drawObject(lctx,liveObject)}
 const glyph={free:"〜",line:"／",rect:"□",ellipse:"○",arrow:"→",edit:"↖",text:"T",eraser:"⌫",rangeEraser:"▣",send:"↑",shadow:"S"};
 function drawTool(ctx,p,tool,col="#ff2d2d"){
@@ -80,7 +83,9 @@ function drawLaserTrails(now){
     }
   }
 }
-function cursorLoop(){cancelAnimationFrame(frame);frame=requestAnimationFrame(cursorLoop);const now=performance.now();cctx.save();cctx.setTransform(1,0,0,1,0,0);cctx.clearRect(0,0,cursor.width,cursor.height);cctx.restore();drawLaserTrails(now);if(replayApproach){const p=Math.min(1,(now-replayApproach.born)/replayApproach.duration),e=1-Math.pow(1-p,3),x=replayApproach.from.x+(replayApproach.to.x-replayApproach.from.x)*e,y=replayApproach.from.y+(replayApproach.to.y-replayApproach.from.y)*e;drawTool(cctx,{x:x*R.w,y:y*R.h},"free",replayApproach.color);if(p>=1){cursors.set("replay",{x:replayApproach.to.x,y:replayApproach.to.y,tool:"free",color:replayApproach.color,at:now});replayApproach=null}}for(const [id,c] of cursors){if(now-c.at>800){cursors.delete(id);continue}drawTool(cctx,{x:c.x*R.w,y:c.y*R.h},c.tool,c.color)}}
+/* 常時表示(pointerHold)がONの間は、動きが止まってもポインターを消さず出したままにする。
+   ただし下書き送出中のペンだけは画面に取り残されないよう従来どおり時間で消す。 */
+function cursorLoop(){cancelAnimationFrame(frame);frame=requestAnimationFrame(cursorLoop);const now=performance.now();cctx.save();cctx.setTransform(1,0,0,1,0,0);cctx.clearRect(0,0,cursor.width,cursor.height);cctx.restore();drawLaserTrails(now);if(replayApproach){const p=Math.min(1,(now-replayApproach.born)/replayApproach.duration),e=1-Math.pow(1-p,3),x=replayApproach.from.x+(replayApproach.to.x-replayApproach.from.x)*e,y=replayApproach.from.y+(replayApproach.to.y-replayApproach.from.y)*e;drawTool(cctx,{x:x*R.w,y:y*R.h},"free",replayApproach.color);if(p>=1){cursors.set("replay",{x:replayApproach.to.x,y:replayApproach.to.y,tool:"free",color:replayApproach.color,at:now});replayApproach=null}}for(const [id,c] of cursors){if((!pointerHold||id==="replay")&&now-c.at>800){cursors.delete(id);continue}drawTool(cctx,{x:c.x*R.w,y:c.y*R.h},c.tool,c.color)}}
 
 function connect(){
   ws=new WebSocket(`ws://${location.host}`);
@@ -90,9 +95,9 @@ function connect(){
   ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}onMessage(m)};
 }
 function onMessage(m){
-  if(m.t==="state"){const nextKey=`${m.board||"pdf"}:${m.page||1}`;if(viewKey&&nextKey!==viewKey)laserTrails.clear();viewKey=nextKey;document.title=m.hasPdf&&m.pdfName?m.pdfName:(m.board==="wb"?"Whiteboard":"PDF Presenter Display");mode=m.mode||mode;sendMode=!!m.sendMode;pointerWidth=m.width||pointerWidth;if(m.stageW&&m.stageH&&(R.w!==m.stageW||R.h!==m.stageH)){R.w=m.stageW;R.h=m.stageH;R.aspect=R.w/R.h;layout()}objs=m.objs||[];redraw();if(replayShowing){liveObject=null;replayShowing=false;replayApproach=null;cursors.delete("replay")}drawLive()}
+  if(m.t==="state"){const nextKey=`${m.board||"pdf"}:${m.page||1}`;if(viewKey&&nextKey!==viewKey)laserTrails.clear();viewKey=nextKey;document.title=m.hasPdf&&m.pdfName?m.pdfName:(m.board==="wb"?"Whiteboard":"PDF Presenter Display");mode=m.mode||mode;sendMode=!!m.sendMode;pointerHold=!!m.pointerHold;pointerWidth=m.width||pointerWidth;if(m.stageW&&m.stageH&&(R.w!==m.stageW||R.h!==m.stageH)){R.w=m.stageW;R.h=m.stageH;R.aspect=R.w/R.h;layout()}objs=m.objs||[];redraw();if(replayShowing){liveObject=null;replayShowing=false;replayApproach=null;cursors.delete("replay")}drawLive()}
   else if(m.t==="bg"){const img=new Image();img.onload=()=>{bg=img;R.w=m.w||R.w;R.h=m.h||R.h;R.aspect=R.w/R.h;layout()};img.src=m.dataURL}
-  else if(m.t==="img"&&m.audience==="public"){const img=new Image();img.onload=redraw;img.src=m.dataURL;images.set(m.id,img)}
+  else if(m.t==="img"&&m.audience==="public"){const img=new Image();if(/^data:image\/gif/i.test(m.dataURL)){img.alt="";document.getElementById("gifPlayers").appendChild(img)}img.onload=redraw;img.src=m.dataURL;images.set(m.id,img)}
   else if(m.t==="live"){replayShowing=false;if(m.kind==="free")liveObject={type:"free",pts:m.pts||[],color:m.color,width:m.width,w0:R.w};else liveObject={type:m.kind,a:m.a,b:m.b,color:m.color,width:m.width,w0:R.w};drawLive();clearTimeout(drawLive._t);drawLive._t=setTimeout(()=>{liveObject=null;drawLive()},500)}
   else if(m.t==="replayLive"){if(m.prepare){const latest=[...cursors.values()].sort((a,b)=>b.at-a.at)[0],to=m.start||{x:.5,y:.5},from=latest?{x:latest.x,y:latest.y}:to,color=latest?.color||"#ff2d2d";replayShowing=true;liveObject=null;laserTrails.clear();cursors.clear();replayApproach=m.hideOnly?null:{from,to,color,born:performance.now(),duration:m.duration||180}}else{replayShowing=true;replayApproach=null;liveObject=m.object||null;if(m.cursor)cursors.set("replay",{x:m.cursor.x,y:m.cursor.y,tool:"free",color:m.color||"#ff2d2d",at:performance.now()});else cursors.delete("replay")}drawLive()}
   else if(m.t==="point"){if(replayShowing)return;const id=m.origin||"ipad";if(!sendMode)addLaserPoint(id,m,1600);cursors.set(id,{x:m.x,y:m.y,tool:sendMode?"free":"laser",color:m.color||"#ff2d2d",at:performance.now()})}

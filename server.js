@@ -202,7 +202,7 @@ server.on("error", err => {
 
 server.listen(PORT, () => {
   console.log("\n=== PDFプレゼンター 中継サーバー ===");
-  console.log(`  Windows側（メイン画面・Zoomで共有する方）:`);
+  console.log(`  Windows側メイン画面（このURLを開いたブラウザをZoomで共有）:`);
   console.log(`    http://localhost:${PORT}/pdf-present.html\n`);
   console.log(`  顧客表示側（プロジェクター・Zoom共有）:`);
   console.log(`    http://localhost:${PORT}/display.html\n`);

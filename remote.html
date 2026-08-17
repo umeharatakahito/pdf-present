@@ -23,8 +23,9 @@
   #baseCv { background: #fff; pointer-events: none; }
   #cv { background: transparent; }
   #textbox { position: absolute; z-index: 30; outline: 1px dashed rgba(37,99,235,.8); outline-offset: 3px;
-    white-space: pre-wrap; overflow-wrap: anywhere; min-width: 40px; min-height: 1.2em;
+    white-space: pre-wrap; overflow-wrap: break-word; min-width: 40px; min-height: 1.2em;
     line-height: 1.2; display: none; caret-color: currentColor; }
+  #gifPlayers { position: fixed; width: 1px; height: 1px; overflow: hidden; left: -2px; top: -2px; opacity: 0; pointer-events: none; }
 
   /* ---- 常時表示のコントロールパネル ---- */
   #panel { flex-shrink: 0; background: rgba(20,20,24,.96); display: flex; align-items: center;
@@ -87,6 +88,7 @@
       <button id="btnEdit" data-t="3 編集">3 ↖</button>
       <button id="btnText" data-t="4 テキスト">4 T</button>
       <button id="btnReplay" data-t="5 下書きを送る">5 ↑</button>
+      <button id="btnPointerHold" data-t="ポインター常時表示">📌</button>
     </div>
     <div class="sep"></div>
     <div class="grp">
@@ -148,6 +150,7 @@
     </div>
   </div>
 </div>
+<div id="gifPlayers" aria-hidden="true"></div>
 
 <button class="edgePage" id="edgePrev" aria-label="前のスライド">‹</button>
 <button class="edgePage" id="edgeNext" aria-label="次のスライド">›</button>
@@ -162,6 +165,8 @@
     <tr><td>PDF / 白</td><td>背景をPDF・ホワイトボードに切替</td></tr>
     <tr><td>▣ 範囲消しゴム</td><td>ペンで囲み、枠内の図形をまとめて消す</td></tr>
     <tr><td>↑ 下書き送出</td><td>灰色の下書きをタップ／なぞり、Windowsへ描画再生する</td></tr>
+    <tr><td>↑ 送出中のWindowsキー</td><td>Shift=早送り／Ctrl=残りを一気に描き切る</td></tr>
+    <tr><td>📌 ポインター常時表示</td><td>止まっても消さず、指したまま話せる（もう一度押すと解除）</td></tr>
     <tr><td>1本指シングルタップ</td><td>通常は無効。↑モード中だけ下書きを送出</td></tr>
     <tr><td>1本指ドラッグ</td><td>両画面を自動でプレゼンモードへ揃え、ポインターを動かす</td></tr>
     <tr><td>1本指ダブルタップ</td><td>描画(ペン)モードへ</td></tr>
@@ -191,7 +196,7 @@ const canvas = $("cv"), cctx = canvas.getContext("2d");
 const baseCanvas = $("baseCv"), baseCtx = baseCanvas.getContext("2d");
 const textbox = $("textbox");
 
-const BUILD = "0802-t";
+const BUILD = "0807-text-fit";
 const FONT = w => `600 ${w}px "Segoe UI", "Hiragino Sans", sans-serif`;
 const COLORS = ["#ff2d2d", "#22c55e", "#3b82f6", "#facc15", "#ec4899", "#111111"];
 
@@ -215,6 +220,7 @@ let shapeKind = "free";               // パネルで選んだ図形（ペンで
 let eraserOn = false;                 // ペンが消しゴムになる（描画中のダブルタップで切替）
 let rangeEraseOn = false;              // 枠内をまとめて消す範囲消しゴム
 let replayOn = false;                  // 灰色の下書きをWindowsへ送る上矢印モード
+let pointerHold = false;               // ポインターを時間で消さず出したままにする（Windows側の設定を映す）
 let selectedImageId = null, imageTransform = null, lastTransformSent = 0;
 let selectedEditId = null, remoteEditTransform = null;
 let palmBlockUntil = 0;
@@ -366,6 +372,7 @@ function drawRemoteImageSelection() {
   cctx.setLineDash([]); cctx.fillRect(r.x2 - h / 2, r.y2 - h / 2, h, h);
   cctx.strokeRect(r.x2 - h / 2, r.y2 - h / 2, h, h); cctx.restore();
 }
+setInterval(()=>{if([...images.values()].some(img=>img.src.startsWith("data:image/gif")))redraw()},33);
 function startRemoteImageTransform(p) {
   const o = selectedRemoteImage(); if (!o) return false;
   const r = remoteImageBox(o), near = Math.abs(p.x - r.x2) <= 20 && Math.abs(p.y - r.y2) <= 20;
@@ -577,6 +584,7 @@ function onMessage(msg) {
       replayOn = msg.sendMode;
       if (replayOn) eraserOn = rangeEraseOn = false;
     }
+    if (typeof msg.pointerHold === "boolean") pointerHold = msg.pointerHold;
     board = msg.board; color = msg.color; width = msg.width; textSize = msg.textSize || textSize;
     if (msg.mods) {
       winMod.shift = !!msg.mods.shift; winMod.ctrl = !!msg.mods.ctrl;
@@ -613,6 +621,7 @@ function onMessage(msg) {
   } else if (msg.t === "img") {
     if (images.has(msg.id)) return;
     const el = new Image();
+    if (/^data:image\/gif/i.test(msg.dataURL)) { el.alt=""; $("gifPlayers").appendChild(el); }
     el.onload = () => { baseDirty = true; redraw(); };
     el.src = msg.dataURL;
     images.set(msg.id, el);
@@ -630,6 +639,7 @@ function updateHUD() {
   $("btnEraser").classList.toggle("on", eraserOn && !rangeEraseOn);
   $("btnRangeEraser").classList.toggle("on", rangeEraseOn);
   $("btnReplay").classList.toggle("on", replayOn);
+  $("btnPointerHold").classList.toggle("on", pointerHold);
   $("btnPdf").classList.toggle("on", board === "pdf");
   $("btnWb").classList.toggle("on", board === "wb");
   $("btnAddPage").disabled = (board === "pdf");   // PDFにはページを追加できない
@@ -676,6 +686,13 @@ function setReplay(on) {
 $("btnEraser").onclick = () => setEraser(!eraserOn);
 $("btnRangeEraser").onclick = () => setRangeEraser(!rangeEraseOn);
 $("btnReplay").onclick = () => setReplay(!replayOn);
+/* Windowsを正とするので、こちらは指示を送るだけ。表示はstateが返ってきた時に揃える */
+$("btnPointerHold").onclick = () => {
+  const next = !pointerHold;
+  pointerHold = next; updateHUD();
+  sendCmd("pointerHold", { value: next });
+  toast(next ? "ポインターを出したままにします" : "ポインターは自動で消えます");
+};
 function activateMode(value) {
   if (replayOn) setReplay(false);
   eraserOn = rangeEraseOn = false;
@@ -954,17 +971,30 @@ function openTextAt(x, y) {
   const boxWidth = Math.max(40, R.w - x - 12);
   textbox.style.display = "block";
   textbox.style.left = x + "px"; textbox.style.top = (y - size * 0.72) + "px";
-  textbox.style.width = "max-content"; textbox.style.maxWidth = boxWidth + "px";
+  textbox.style.width = "40px"; textbox.style.maxWidth = boxWidth + "px";
   textbox.style.color = color; textbox.style.font = FONT(size);
   textbox.textContent = "";
   textbox.dataset.x = x; textbox.dataset.y = y; textbox.dataset.size = size; textbox.dataset.wrapWidth = boxWidth;
+  fitRemoteTextboxToText();
   setTimeout(() => textbox.focus(), 30);
+}
+function measureRemoteText(lines, size) {
+  baseCtx.save(); baseCtx.font = FONT(size);
+  const measured = Math.max(1, ...lines.map(line => baseCtx.measureText(line).width));
+  baseCtx.restore(); return measured;
+}
+function fitRemoteTextboxToText() {
+  if (textbox.style.display !== "block") return;
+  const size = +textbox.dataset.size || 20;
+  const limit = Math.max(40, +textbox.dataset.wrapWidth || 40);
+  const natural = measureRemoteText(textbox.innerText.replace(/\n+$/, "").split("\n"), size);
+  textbox.style.width = Math.min(limit, Math.max(40, natural + 4)) + "px";
 }
 function commitTextbox() {
   if (textbox.style.display !== "block") return;
   const raw = textbox.innerText.replace(/\n+$/, "");
   const x = +textbox.dataset.x, y = +textbox.dataset.y, size = +textbox.dataset.size;
-  const renderedWidth = Math.min(+textbox.dataset.wrapWidth || R.w - x - 12, Math.max(40, textbox.getBoundingClientRect().width));
+  const renderedWidth = Math.min(+textbox.dataset.wrapWidth || R.w - x - 12, Math.max(40, measureRemoteText(raw.split("\n"), size) + 4));
   textbox.style.display = "none"; textbox.textContent = "";
   if (!raw.trim()) return;
   send({
@@ -976,6 +1006,7 @@ function commitTextbox() {
   });
 }
 textbox.addEventListener("blur", commitTextbox);
+textbox.addEventListener("input", fitRemoteTextboxToText);
 textbox.addEventListener("keydown", e => {
   e.stopPropagation();
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.code === "Comma" || e.code === "Period" || e.key === "<" || e.key === ">")) {
