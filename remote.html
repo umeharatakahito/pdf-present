@@ -333,9 +333,28 @@ function drawDraftObject(ctx, o) {
   ctx.restore();
 }
 
-function drawMemoObject(ctx, o) {
+/* シャドウは資料の上に半透明で重ねると下の図や文字と混ざって読めないため、
+   同じ形をひとまわり太い白で先に描き、その白い図形の上に不透明で本体を重ねる。 */
+function drawShadowBacking(ctx, o) {
   ctx.save();
-  if (o.type !== "text") { ctx.globalAlpha = 0.58; ctx.filter = "grayscale(.65)"; ctx.setLineDash([6, 4]); }
+  ctx.globalAlpha = 1; ctx.filter = "none"; ctx.setLineDash([]);
+  if (o.type === "text" || o.type === "image") {
+    const r = remoteObjectBounds(o);
+    if (r) {
+      const pad = o.type === "text" ? 5 : 0;
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(r.x1 - pad, r.y1 - pad, r.x2 - r.x1 + pad * 2, r.y2 - r.y1 + pad * 2);
+    }
+  } else {
+    drawObject(ctx, { ...o, color: "#ffffff", width: o.width + 6 / scaleOf(o) });
+  }
+  ctx.restore();
+}
+
+function drawMemoObject(ctx, o) {
+  drawShadowBacking(ctx, o);
+  ctx.save();
+  if (o.type !== "text") ctx.setLineDash([6, 4]);
   drawObject(ctx, o.type === "text" ? o : { ...o, color: "#75658f" });
   ctx.restore();
   // シャドウは自分用メモ。文字だけを細枠で区別し、手書き・図形には枠を出さない。

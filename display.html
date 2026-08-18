@@ -83,18 +83,43 @@ function drawLaserTrails(now){
     }
   }
 }
+/* 受講者に見せない道具。編集(3)・テキスト(4)・送り(5)は資料の説明ではなく操作の都合で
+   動かしているだけなので、「常時表示」がONでも受講者画面には一切出さない。
+   ポインター(1)・描画(2)はこれまでどおりで、常時表示ONなら時間で消えなくなる。
+   下書き再生のペン先(id="replay")は受講者に見せる演出なので、この対象から外す。 */
+const AUDIENCE_HIDDEN_MODES = new Set(["edit", "text", "send"]);
+const hideToolCursor = () => AUDIENCE_HIDDEN_MODES.has(mode);
+
 /* 常時表示(pointerHold)がONの間は、動きが止まってもポインターを消さず出したままにする。
    ただし下書き送出中のペンだけは画面に取り残されないよう従来どおり時間で消す。 */
-function cursorLoop(){cancelAnimationFrame(frame);frame=requestAnimationFrame(cursorLoop);const now=performance.now();cctx.save();cctx.setTransform(1,0,0,1,0,0);cctx.clearRect(0,0,cursor.width,cursor.height);cctx.restore();drawLaserTrails(now);if(replayApproach){const p=Math.min(1,(now-replayApproach.born)/replayApproach.duration),e=1-Math.pow(1-p,3),x=replayApproach.from.x+(replayApproach.to.x-replayApproach.from.x)*e,y=replayApproach.from.y+(replayApproach.to.y-replayApproach.from.y)*e;drawTool(cctx,{x:x*R.w,y:y*R.h},"free",replayApproach.color);if(p>=1){cursors.set("replay",{x:replayApproach.to.x,y:replayApproach.to.y,tool:"free",color:replayApproach.color,at:now});replayApproach=null}}for(const [id,c] of cursors){if((!pointerHold||id==="replay")&&now-c.at>800){cursors.delete(id);continue}drawTool(cctx,{x:c.x*R.w,y:c.y*R.h},c.tool,c.color)}}
+function cursorLoop(){cancelAnimationFrame(frame);frame=requestAnimationFrame(cursorLoop);sendDisplayAlive();const now=performance.now();cctx.save();cctx.setTransform(1,0,0,1,0,0);cctx.clearRect(0,0,cursor.width,cursor.height);cctx.restore();if(hideToolCursor())laserTrails.clear();drawLaserTrails(now);if(replayApproach){const p=Math.min(1,(now-replayApproach.born)/replayApproach.duration),e=1-Math.pow(1-p,3),x=replayApproach.from.x+(replayApproach.to.x-replayApproach.from.x)*e,y=replayApproach.from.y+(replayApproach.to.y-replayApproach.from.y)*e;drawTool(cctx,{x:x*R.w,y:y*R.h},"free",replayApproach.color);if(p>=1){cursors.set("replay",{x:replayApproach.to.x,y:replayApproach.to.y,tool:"free",color:replayApproach.color,at:now});replayApproach=null}}for(const [id,c] of cursors){if((!pointerHold||id==="replay")&&now-c.at>800){cursors.delete(id);continue}if(id!=="replay"&&hideToolCursor()){cursors.delete(id);continue}drawTool(cctx,{x:c.x*R.w,y:c.y*R.h},c.tool,c.color)}}
+
+/* 受講者画面がタブの裏に回った・最小化されたときは、プレゼン画面で操作しても受講者には
+   何も見えていない。それをプレゼン画面へ知らせる。requestAnimationFrame は画面が映って
+   いない間は止まるので、cursorLoop から送る生存信号が途切れる＝映っていない、と判断できる。
+   タブを閉じたときは pagehide で「もういない」と伝え、警告が出っぱなしになるのを防ぐ。 */
+let aliveSentAt=0;
+function sendDisplayAlive(force){
+  if(!ws||ws.readyState!==1)return;
+  const now=performance.now();
+  if(!force&&now-aliveSentAt<1000)return;
+  aliveSentAt=now;
+  ws.send(JSON.stringify({t:"displayAlive",visible:document.visibilityState==="visible"}));
+}
+document.addEventListener("visibilitychange",()=>sendDisplayAlive(true));
+addEventListener("pagehide",()=>{try{if(ws&&ws.readyState===1)ws.send(JSON.stringify({t:"displayGone"}))}catch(e){}});
 
 function connect(){
   ws=new WebSocket(`ws://${location.host}`);
-  ws.onopen=()=>{status.textContent=`接続済み ${BUILD}`;status.classList.add("ok");ws.send(JSON.stringify({t:"hello",role:"display"}));ws.send(JSON.stringify({t:"sync"}))};
+  ws.onopen=()=>{status.textContent=`接続済み ${BUILD}`;status.classList.add("ok");ws.send(JSON.stringify({t:"hello",role:"display"}));ws.send(JSON.stringify({t:"sync"}));sendDisplayAlive(true)};
   ws.onclose=()=>{status.textContent="再接続中…";status.classList.remove("ok");clearTimeout(retry);retry=setTimeout(connect,1500)};
   ws.onerror=()=>{};
   ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}onMessage(m)};
 }
 function onMessage(m){
+  /* プレゼン画面が後から開かれた／再読み込みされた場合、こちらが隠れていると生存信号が
+     止まっているため相手はdisplayの存在に気づけない。状態が届いたら必ず名乗り直す。 */
+  if(m.t==="state")sendDisplayAlive();
   if(m.t==="state"){const nextKey=`${m.board||"pdf"}:${m.page||1}`;if(viewKey&&nextKey!==viewKey)laserTrails.clear();viewKey=nextKey;document.title=m.hasPdf&&m.pdfName?m.pdfName:(m.board==="wb"?"Whiteboard":"PDF Presenter Display");mode=m.mode||mode;sendMode=!!m.sendMode;pointerHold=!!m.pointerHold;pointerWidth=m.width||pointerWidth;if(m.stageW&&m.stageH&&(R.w!==m.stageW||R.h!==m.stageH)){R.w=m.stageW;R.h=m.stageH;R.aspect=R.w/R.h;layout()}objs=m.objs||[];redraw();if(replayShowing){liveObject=null;replayShowing=false;replayApproach=null;cursors.delete("replay")}drawLive()}
   else if(m.t==="bg"){const img=new Image();img.onload=()=>{bg=img;R.w=m.w||R.w;R.h=m.h||R.h;R.aspect=R.w/R.h;layout()};img.src=m.dataURL}
   else if(m.t==="img"&&m.audience==="public"){const img=new Image();if(/^data:image\/gif/i.test(m.dataURL)){img.alt="";document.getElementById("gifPlayers").appendChild(img)}img.onload=redraw;img.src=m.dataURL;images.set(m.id,img)}

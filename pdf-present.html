@@ -89,6 +89,15 @@
     background: var(--ui-bg); padding: 7px 16px; border-radius: 20px; font-size: 12px;
     z-index: 45; opacity: 0; transition: opacity .25s; pointer-events: none; }
   #toast.show { opacity: 1; }
+  /* 受講者画面(display.html)が別タブに隠れていると、こちらだけが見えている状態になる。
+     気づかずに話し続けてしまわないよう、目立つ帯で知らせる */
+  #displayWarn { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 66;
+    display: none; align-items: center; gap: 10px; background: #b91c1c; color: #fff;
+    padding: 9px 16px; border-radius: 9px; font-size: 13px; cursor: pointer;
+    box-shadow: 0 6px 18px rgba(0,0,0,.45); }
+  #displayWarn.show { display: flex; }
+  #displayWarn small { color: #ffd9d9; font-size: 11px; }
+
   #gifPlayers { position: fixed; width: 1px; height: 1px; overflow: hidden; left: -2px; top: -2px; opacity: 0; pointer-events: none; }
 
   /* 同じサーバーに2つ以上のプレゼン画面が繋がると、互いの状態を上書きし合って
@@ -155,16 +164,19 @@
   <span id="pageInfo" data-tip="先頭 Home / 末尾 End  ·  ホイールでページ送り">– / –</span>
   <button id="next" data-tip="次のページ  ·  → / Space / PgDn / ホイール↓">▶</button>
   <button id="btnAdd" data-tip="白板に新しいページを追加  ·  N">＋頁</button>
+  <button id="btnInsertPage" data-tip="白板：いまのページの手前に新しい白板を差し込む（確認あり）">頁差込</button>
+  <button id="btnDeletePage" data-tip="白板：いまのページを書込みごと削除（確認あり）">頁削除</button>
   <button id="btnPages" data-tip="ページ一覧・白板の差込み／削除／並べ替え">一覧</button>
   <div class="sep"></div>
   <button id="btnWb" data-tip="ホワイトボード  ·  W">白板</button>
   <div class="sep"></div>
   <button id="btnLaser" data-tip="1：ポインターモード">1 ポインター</button>
-  <button id="btnPointerHold" data-tip="ポインターを時間経過で消さず、出したままにする  ·  L">常時表示</button>
   <button id="btnDraw" data-tip="2：描画モード">2 描画</button>
   <button id="btnEdit" data-tip="3：編集モード（選択・移動・拡大縮小）">3 編集</button>
   <button id="btnText" data-tip="4：テキスト入力  ·  T">4 T</button>
   <button id="btnSend" data-tip="5：iPadの下書き送出モードを切替">5 送り</button>
+  <div class="sep"></div>
+  <button id="btnPointerHold" data-tip="ポインターを時間経過で消さず、出したままにする  ·  L">常時表示</button>
   </div>
   <div class="barRow">
   <div class="sep"></div>
@@ -182,7 +194,7 @@
   <button id="btnPaste" data-tip="編集モード：コピーしたオブジェクトを貼り付け　Ctrl+V">貼付</button>
   <button id="btnImage" data-tip="画像／GIFファイルを貼り付け">画像/GIF</button>
   <button id="btnSave" data-tip="この画面をPNG保存  ·  Ctrl+S">PNG</button>
-  <button id="btnSaveAll" data-tip="全ページをPNGで一括保存">一括PNG</button>
+  <button id="btnSaveAll" data-tip="全ページを1つのPDFにまとめて保存（未送出の下書きも本来の色で入ります）">一括PDF</button>
   <button id="btnDraftSave" data-tip="PDF・下書き・iPad専用メモを1ファイルに保存">セット保存</button>
   <button id="btnDraftLoad" data-tip="PDFまたはプレゼンセットを開く  ·  Ctrl+O">セットを開く</button>
   <button id="btnPackAppend" data-tip="現在の資料を残して別のプレゼンセットを追記">セット追記</button>
@@ -203,7 +215,8 @@
     <div class="col">
       <table>
         <tr><td><b>描く</b></td><td>左ドラッグ = フリーハンド</td></tr>
-        <tr><td><kbd>Shift</kbd>+ドラッグ</td><td>直線</td></tr>
+        <tr><td><kbd>Shift</kbd>+ドラッグ</td><td>直線（45度刻みに吸着）</td></tr>
+        <tr><td><kbd>Shift</kbd>+<kbd>Alt</kbd>+ドラッグ</td><td>直線（吸着なし・自由な角度）</td></tr>
         <tr><td><kbd>Ctrl</kbd>+ドラッグ</td><td>四角</td></tr>
         <tr><td><kbd>Tab</kbd>+ドラッグ</td><td>楕円</td></tr>
         <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+ドラッグ</td><td>矢印（矢じりは始点側）</td></tr>
@@ -214,6 +227,8 @@
         <tr><td><kbd>E</kbd></td><td>このページを全消し</td></tr>
         <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>元に戻す</td></tr>
         <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>今の画面をPNG保存</td></tr>
+        <tr><td><b>一括PDF</b></td><td>全ページを1つのPDFへ。未送出の下書きも本来の色で入る</td></tr>
+        <tr><td><b>頁差込／頁削除</b></td><td>白板をいまのページの手前に差し込む／このページを削除（どちらも確認あり）</td></tr>
         <tr><td><b>セット保存／セット開く</b></td><td>PDF・下書き・iPad専用メモを1ファイル化</td></tr>
         <tr><td><b>シャドウ</b></td><td>範囲内を次回iPadだけに見える送出不能メモへ指定</td></tr>
         <tr><td><b>貼り付け画像をクリック</b></td><td>選択後、枠内ドラッグで移動・右下□で拡大縮小</td></tr>
@@ -243,6 +258,8 @@
       クリックで閉じる。書き込みはページごとに保持され、戻ればそのまま残っています（このタブを閉じるまでの一時保存です）。</p>
   </div>
 </div>
+
+<div id="displayWarn" data-tip="クリックでこの警告を消す">⚠ 受講者画面（display）が映っていません<small>別のタブに隠れている／最小化されています。クリックで消す</small></div>
 
 <div id="toast"></div>
 
@@ -284,7 +301,7 @@ if (HAS_PDFJS) {
 }
 
 const $ = id => document.getElementById(id);
-const wrap = $("wrap"), pdfC = $("pdfCanvas"), inkC = $("inkCanvas"), selC = $("selectCanvas"), preC = $("previewCanvas"), laserC = $("laserCanvas"), hoverC = $("hoverCanvas");
+const stage = $("stage"), wrap = $("wrap"), pdfC = $("pdfCanvas"), inkC = $("inkCanvas"), selC = $("selectCanvas"), preC = $("previewCanvas"), laserC = $("laserCanvas"), hoverC = $("hoverCanvas");
 const pctx = pdfC.getContext("2d"), ictx = inkC.getContext("2d"), sctx = selC.getContext("2d"), vctx = preC.getContext("2d"), lctx = laserC.getContext("2d"), hctx = hoverC.getContext("2d");
 const textbox = $("textbox");
 
@@ -457,6 +474,9 @@ let laserPts = [];
 /* iPad Apple Pencilのホバー（触れずに近づけた状態）位置。触れずに指し示すためのカーソルで、
    モードによらず常時表示し、更新が途切れたら自動で消える */
 let hoverPos = null, hoverKind = null, hoverMsgAt = 0;
+/* Windowsのマウスを最後に動かした時刻。iPadのホバーが届き続けていても、
+   こちらでマウスを動かしている間は道具アイコンが必ず本物のマウスに追従するようにする。 */
+let mouseMovedAt = 0;
 /* 道具のアイコン（カーソル）。Zoomの画面共有ではOSのカーソルが写らないことがあるため、
    キャンバスに直接描いて確実に受講者へ見えるようにする。 */
 const SHAPE_GLYPH = { free: "〜", line: "／", rect: "□", ellipse: "○", arrow: "→" };
@@ -582,7 +602,7 @@ function animateLaser() {
 
   /* 道具のアイコンを出す位置。iPadから位置が届いていればそれを優先し、
      届かなくなったらWindowsのマウス位置に戻す。 */
-  const remoteFresh = !!hoverPos && (S.pointerHold || now - hoverMsgAt < 600);
+  const remoteFresh = !!hoverPos && now - hoverMsgAt < 600 && hoverMsgAt >= mouseMovedAt;
   const at = remoteFresh ? hoverPos : S.mousePos;
   hctx.clearRect(0, 0, hoverC.width, hoverC.height);
   if (at && !S.textMode) {
@@ -754,7 +774,24 @@ function sendBGNow() {
   }, "image/png");
 }
 
+/* 受講者画面の生存確認。display側は映っている間だけ1秒ごとに信号を送ってくるので、
+   途切れたら「映っていない」と判断する。一度も繋がったことが無ければ警告は出さない。 */
+let displaySeen = false, displayAliveAt = 0, displayVisible = false, displayWarnMuted = false;
+const displayIsShowing = () => displayVisible && Date.now() - displayAliveAt < 3000;
+function updateDisplayWarning() {
+  $("displayWarn").classList.toggle("show", displaySeen && !displayWarnMuted && !displayIsShowing());
+}
+function noteDisplayAlive(msg) {
+  const visible = msg.visible !== false;
+  if (visible && !displayIsShowing()) displayWarnMuted = false;   // 映り直したら次回また警告できる
+  displaySeen = true; displayAliveAt = Date.now(); displayVisible = visible;
+  updateDisplayWarning();
+}
+setInterval(updateDisplayWarning, 1000);
+
 function handleRemoteMessage(msg) {
+  if (msg.t === "displayAlive") return noteDisplayAlive(msg);
+  if (msg.t === "displayGone") { displaySeen = false; updateDisplayWarning(); return; }
   /* 他のプレゼン画面からの状態通知。後から開かれた方（bornが新しい方）を優先し、
      古い方は待機に回って送信を止める。これをしないと両者がiPadを奪い合う。 */
   if (msg.t === "alive" && msg.pid !== PID) { handlePresence(msg.born); return; }
@@ -935,8 +972,19 @@ function pos(e) {
 }
 
 /* ---------- レイアウト ---------- */
+/* ツールバーはスライドの上に重ねず、その高さぶんだけ表示領域を上へ詰める。
+   資料の下端（ページ番号や注釈）がメニューに隠れて読めなくなるのを防ぐため。 */
+function barReserve() {
+  const bar = $("bar");
+  if (bar.classList.contains("hidden")) return 0;
+  return bar.offsetHeight + 24;      // bottom:14px ＋ スライドとのすき間10px
+}
+function applyBarReserve() { stage.style.paddingBottom = barReserve() + "px"; }
+
 async function layout() {
-  const availW = Math.max(320, innerWidth - 40), availH = Math.max(180, innerHeight - 40);
+  applyBarReserve();
+  const availW = Math.max(320, innerWidth - 40);
+  const availH = Math.max(180, innerHeight - 40 - barReserve());
   const source = S.mode === "pdf" ? currentPdfSource() : null;
   if (source?.doc && S.mode === "pdf") {
     const page = await source.doc.getPage(currentPdfItem().sourcePage);
@@ -1062,7 +1110,7 @@ function drawObject(ctx, o) {
   ctx.strokeStyle = shadowInk ? "#7c3aed" : o.color;
   ctx.fillStyle = shadowInk ? "#7c3aed" : o.color;
   ctx.lineWidth = o.width * k; ctx.lineCap = "round"; ctx.lineJoin = "round";
-  if (shadowInk) { ctx.globalAlpha *= 0.68; ctx.setLineDash([6, 4]); ctx.filter = "grayscale(.25)"; }
+  if (shadowInk) ctx.setLineDash([6, 4]);        // 透過はさせない。下に白の下敷きを敷いて読みやすくする
 
   if (o.type === "text") {
     const size = o.size * k;
@@ -1127,18 +1175,47 @@ function drawThinShadowFrame(ctx, o) {
   if (o.type !== "text") return;
   const r = objectBounds(o); if (!r) return;
   const pad = 5, w = Math.max(1, r.x2 - r.x1), h = Math.max(1, r.y2 - r.y1);
-  ctx.save(); ctx.globalAlpha = .82; ctx.filter = "none"; ctx.setLineDash([]);
+  ctx.save(); ctx.globalAlpha = 1; ctx.filter = "none"; ctx.setLineDash([]);
   ctx.strokeStyle = "#8b5cf6"; ctx.lineWidth = 1;
   ctx.strokeRect(r.x1 - pad, r.y1 - pad, w + pad * 2, h + pad * 2);
   ctx.restore();
 }
 
+/* 1ページ分の書込みを描く。本番画面と白板一覧のサムネイルで同じ見た目にしたいので、
+   レイヤーキーを指定して呼べる形にしてある。 */
+function paintLayerInk(ctx, key) {
+  for (const o of S.draftLayers[key] || []) drawStudioDraftObject(ctx, o);
+  for (const o of S.memoLayers[key] || []) drawStudioMemoObject(ctx, o);
+  for (const o of S.layers[key] || []) {
+    if (o.shadow) drawShadowBacking(ctx, o);
+    drawObject(ctx, o);
+    if (o.shadow && o.type === "text") drawThinShadowFrame(ctx, o);
+  }
+}
+
 function redraw() {
   clearCtx(ictx, inkC);
-  for (const o of draftObjs()) drawStudioDraftObject(ictx, o);
-  for (const o of memoObjs()) drawStudioMemoObject(ictx, o);
-  for (const o of objs()) { drawObject(ictx, o); if (o.shadow && o.type === "text") drawThinShadowFrame(ictx, o); }
+  paintLayerInk(ictx, layerKey());
   if (S.shadowMode) drawShadowSelection(); else if (S.editMode) drawEditSelection(); else drawImageSelection();
+}
+
+/* シャドウ（iPad専用メモ）は資料の上に半透明で重ねると下の図や文字と混ざって読めなかった。
+   同じ形をひとまわり太い白で先に描き、その白い図形の上に不透明で本体を重ねる。 */
+function drawShadowBacking(ctx, o) {
+  ctx.save();
+  ctx.globalAlpha = 1; ctx.filter = "none"; ctx.setLineDash([]);
+  if (o.type === "text" || o.type === "image") {
+    const r = objectBounds(o);
+    if (r) {
+      const pad = o.type === "text" ? 5 : 0;
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(r.x1 - pad, r.y1 - pad, r.x2 - r.x1 + pad * 2, r.y2 - r.y1 + pad * 2);
+    }
+  } else {
+    // 線・図形は同じ経路を白で太く引くだけでよい。下敷きの縁が本体から6px食み出す
+    drawObject(ctx, { ...o, shadow: false, color: "#ffffff", width: o.width + 6 / scaleOf(o) });
+  }
+  ctx.restore();
 }
 
 function drawStudioDraftObject(ctx, o) {
@@ -1151,8 +1228,9 @@ function drawStudioDraftObject(ctx, o) {
 }
 
 function drawStudioMemoObject(ctx, o) {
+  drawShadowBacking(ctx, o);
   ctx.save();
-  if (o.type !== "text") { ctx.globalAlpha = .62; ctx.filter = "grayscale(.55)"; ctx.setLineDash([6, 4]); }
+  if (o.type !== "text") ctx.setLineDash([6, 4]);
   drawObject(ctx, o.type === "text" ? o : { ...o, color: "#75658f" }); ctx.restore();
   drawThinShadowFrame(ctx, o);
 }
@@ -1624,6 +1702,7 @@ wrap.addEventListener("dblclick", e => {
 wrap.addEventListener("pointermove", e => {
   const p = pos(e);
   S.mousePos = p;
+  mouseMovedAt = performance.now();
   broadcastCursor(p, true, e.buttons !== 0);
 
   if (S.sendSelecting) {
@@ -1683,13 +1762,25 @@ wrap.addEventListener("pointermove", e => {
     broadcastStudioLive("free", null, null, S.path);
   } else {
     clearCtx(vctx, preC);
-    drawObject(vctx, makeShape(S.kind, S.start, p));
-    broadcastStudioLive(S.kind, S.start, p, null);
+    const b = snapShapeEnd(S.kind, S.start, p, e.altKey);
+    drawObject(vctx, makeShape(S.kind, S.start, b));
+    broadcastStudioLive(S.kind, S.start, b, null);
   }
 });
 
 function makeShape(kind, a, b) {
   return { type: kind, color: S.color, width: S.width, w0: S.w, a: toN(a), b: toN(b) };
+}
+
+/* 直線は45度刻みに吸着させ、水平・垂直・斜めがフリーハンドでもきれいに出るようにする。
+   Altを一緒に押している間だけ吸着を外し、従来どおり自由な角度で引ける。 */
+const SNAP_ANGLE = Math.PI / 4;
+function snapShapeEnd(kind, a, b, freeAngle) {
+  if (kind !== "line" || freeAngle) return b;
+  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+  if (len < 1) return b;
+  const ang = Math.round(Math.atan2(dy, dx) / SNAP_ANGLE) * SNAP_ANGLE;
+  return { x: a.x + Math.cos(ang) * len, y: a.y + Math.sin(ang) * len };
 }
 
 function endStroke(e) {
@@ -1760,8 +1851,8 @@ function endStroke(e) {
       objs().push({ type: "free", color: S.color, width: S.width, w0: S.w, pts: S.path.map(toN) });
     }
   } else {
-    const a = S.start;
-    if (Math.hypot(p.x - a.x, p.y - a.y) > 3) { pushUndo(); objs().push(makeShape(S.kind, a, p)); }
+    const a = S.start, b = snapShapeEnd(S.kind, a, p, e.altKey);
+    if (Math.hypot(b.x - a.x, b.y - a.y) > 3) { pushUndo(); objs().push(makeShape(S.kind, a, b)); }
   }
   clearCtx(vctx, preC);
   S.drawing = false;
@@ -1834,7 +1925,9 @@ let wheelLock = 0;
 wrap.addEventListener("wheel", e => {
   e.preventDefault();
   const dir = e.deltaY > 0 ? 1 : -1;
-  if (e.altKey || e.ctrlKey)  { cycleMode(dir); return; }
+  // ↑で太く・大きく、↓で細く・小さく。Altはサイズ、Ctrlはモード巡回に割り当てる
+  if (e.altKey)   { S.textMode ? changeTextSize(-dir * 2) : setWidth(S.width - dir); return; }
+  if (e.ctrlKey)  { cycleMode(dir); return; }
   if (e.shiftKey) { cycleColor(dir); return; }
   const now = performance.now();
   if (now < wheelLock) return;
@@ -2439,11 +2532,15 @@ function clearPage() {
 }
 
 /* ---------- PNG 保存 ---------- */
-function drawPublicInkForExport(ctx) {
-  // PNGは顧客に渡す前提。iPad専用のシャドウ（memoLayers / shadow:true）は合成しない。
+/* 書き出し用の合成。顧客に渡す前提なので、iPad専用のシャドウ（memoLayers / shadow:true）は含めない。
+   draftsInColor: 未送出の下書きを画面と同じ灰色ではなく、本来の色・実線で描く。
+   配布資料としてPDFに落とす時は、まだ送っていない書き込みも完成した状態で欲しいため。 */
+function drawPublicInkForExport(ctx, { draftsInColor = false } = {}) {
   ctx.save();
   ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
-  for (const o of draftObjs()) drawStudioDraftObject(ctx, o);
+  for (const o of draftObjs()) {
+    if (draftsInColor) drawObject(ctx, o); else drawStudioDraftObject(ctx, o);
+  }
   for (const o of objs()) if (!o.shadow) drawObject(ctx, o);
   ctx.restore();
 }
@@ -2465,50 +2562,94 @@ async function savePNG() {
   }, "image/png");
 }
 
+/* ---------- 一括PDF出力 ----------
+   ライブラリを増やさずに済ませるため、最小限のPDF組み立てを自前で持つ。
+   PDFはJPEGをそのまま画像として格納できる（DCTDecode）ので、再エンコードなしで1ファイルにまとまる。 */
+const PDF_PAGE_WIDTH = 960;              // ページ幅(pt)。高さは元の縦横比から決める
+
+function buildPdfFromJpegPages(pages) {
+  const enc = new TextEncoder();
+  const parts = [];
+  let len = 0;
+  const put = d => { const b = typeof d === "string" ? enc.encode(d) : d; parts.push(b); len += b.length; };
+  const offsets = [];
+  const startObj = n => { offsets[n] = len; };
+
+  put("%PDF-1.4\n");
+  const kids = pages.map((_, i) => `${3 + i * 3} 0 R`).join(" ");
+  startObj(1); put(`1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`);
+  startObj(2); put(`2 0 obj\n<< /Type /Pages /Count ${pages.length} /Kids [${kids}] >>\nendobj\n`);
+
+  pages.forEach((pg, i) => {
+    const pageNo = 3 + i * 3, contNo = pageNo + 1, imgNo = pageNo + 2;
+    const w = PDF_PAGE_WIDTH, h = Math.round(PDF_PAGE_WIDTH * pg.ph / pg.pw);
+    const content = `q\n${w} 0 0 ${h} 0 0 cm\n/Im0 Do\nQ\n`;
+    startObj(pageNo);
+    put(`${pageNo} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] ` +
+        `/Resources << /XObject << /Im0 ${imgNo} 0 R >> >> /Contents ${contNo} 0 R >>\nendobj\n`);
+    startObj(contNo);
+    put(`${contNo} 0 obj\n<< /Length ${content.length} >>\nstream\n${content}endstream\nendobj\n`);
+    startObj(imgNo);
+    put(`${imgNo} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${pg.pw} /Height ${pg.ph} ` +
+        `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pg.bytes.length} >>\nstream\n`);
+    put(pg.bytes);
+    put("\nendstream\nendobj\n");
+  });
+
+  const xrefAt = len, count = 3 + pages.length * 3;
+  let xref = `xref\n0 ${count}\n0000000000 65535 f \n`;
+  for (let n = 1; n < count; n++) xref += String(offsets[n]).padStart(10, "0") + " 00000 n \n";
+  put(xref);
+  put(`trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`);
+  return new Blob(parts, { type: "application/pdf" });
+}
+
 let savingAll = false;
-async function saveAllPNG() {
+async function saveAllPDF() {
   if (savingAll) return;
   savingAll = true;
   commitText();
   const total = curTotal();
-  toast(`全 ${total} ページを順次保存します...`);
-  const modeLabel = S.mode === "wb" ? "whiteboard" : S.mode === "bb" ? "blackboard" : "pdf";
   const originalPage = curPage();
+  const label = S.mode === "wb" ? "whiteboard" : S.mode === "bb" ? "blackboard"
+              : (S.pdfName || "presentation").replace(/\.pdf$/i, "");
+  toast(`全 ${total} ページをPDFにまとめています...`);
 
-  for (let i = 1; i <= total; i++) {
-    // ページ遷移して再描画
-    if (S.mode === "pdf") S.pdfPage = i;
-    else if (S.mode === "wb") S.wbPage = i;
-    else S.bbPage = i;
+  try {
+    const pages = [];
+    for (let i = 1; i <= total; i++) {
+      if (S.mode === "pdf") S.pdfPage = i; else if (S.mode === "wb") S.wbPage = i; else S.bbPage = i;
+      await render();
 
+      const out = document.createElement("canvas");
+      out.width = pdfC.width; out.height = pdfC.height;
+      const octx = out.getContext("2d");
+      // JPEGは透明を持てないので、必ず白で埋めてから重ねる
+      octx.fillStyle = "#fff"; octx.fillRect(0, 0, out.width, out.height);
+      octx.drawImage(pdfC, 0, 0);
+      drawPublicInkForExport(octx, { draftsInColor: true });
+
+      const blob = await new Promise(res => out.toBlob(res, "image/jpeg", 0.92));
+      pages.push({ bytes: new Uint8Array(await blob.arrayBuffer()), pw: out.width, ph: out.height });
+      if (i % 10 === 0) toast(`PDFを作成中... ${i} / ${total} ページ`);
+    }
+
+    const name = `${label}-${total}p.pdf`;
+    const url = URL.createObjectURL(buildPdfFromJpegPages(pages));
+    const a = document.createElement("a");
+    a.href = url; a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast(`保存しました：${name}`);
+  } catch (err) {
+    console.error("一括PDFの作成に失敗しました", err);
+    toast("一括PDFの作成に失敗しました");
+  } finally {
+    if (S.mode === "pdf") S.pdfPage = originalPage;
+    else if (S.mode === "wb") S.wbPage = originalPage;
+    else S.bbPage = originalPage;
     await render();
-
-    const out = document.createElement("canvas");
-    out.width = pdfC.width; out.height = pdfC.height;
-    const octx = out.getContext("2d");
-    octx.drawImage(pdfC, 0, 0);
-    drawPublicInkForExport(octx);
-    const name = `${modeLabel}-${String(i).padStart(2, "0")}.png`;
-
-    await new Promise(resolve => {
-      out.toBlob(blob => {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url; a.download = name; a.click();
-        // ブラウザの連続ダウンロードブロックを避けるためのウェイト
-        setTimeout(() => { URL.revokeObjectURL(url); resolve(); }, 350);
-      }, "image/png");
-    });
+    savingAll = false;
   }
-
-  // 元のページに戻す
-  if (S.mode === "pdf") S.pdfPage = originalPage;
-  else if (S.mode === "wb") S.wbPage = originalPage;
-  else S.bbPage = originalPage;
-  await render();
-
-  toast("一括保存が完了しました");
-  savingAll = false;
 }
 
 /* ---------- 設定 ---------- */
@@ -2730,18 +2871,91 @@ async function renderWhiteboardSorter(grid) {
   for(let page=1;page<=S.wbPages;page++) {
     const id=`wb:${page}`, card=document.createElement("div");
     card.className="slideCard"+(id===S.sorterSelectedId?" sel":""); card.draggable=true; card.dataset.id=id;
-    card.innerHTML=`<span class="slideNo">${page}</span><canvas></canvas><span class="slideLabel">ホワイトボード ${page}</span>`;
+    const info=whiteboardSummary(page);
+    card.innerHTML=`<span class="slideNo">${page}</span><canvas></canvas><span class="slideLabel"></span>`;
+    const label=card.querySelector(".slideLabel");
+    label.textContent=`白板 ${page}  ·  ${info.label}`; label.title=info.title;
     card.onclick=()=>{S.sorterSelectedId=id;renderSorter()};
     card.ondblclick=async()=>{S.wbPage=page;S.mode="wb";closeSorter();await render();broadcastState()};
     card.ondragstart=e=>e.dataTransfer.setData("text/plain",id);
     card.ondragover=e=>{e.preventDefault();card.classList.add("dragover")};card.ondragleave=()=>card.classList.remove("dragover");
     card.ondrop=async e=>{e.preventDefault();card.classList.remove("dragover");const from=+(e.dataTransfer.getData("text/plain").split(":")[1]),to=page;if(!from||from===to)return;const order=Array.from({length:S.wbPages},(_,i)=>i+1),[moved]=order.splice(from-1,1);order.splice(to-1,0,moved);remapWhiteboardPages(order);S.wbPage=order.indexOf(moved)+1;S.sorterSelectedId=`wb:${S.wbPage}`;scheduleRecoverySave();renderSorter();await render();broadcastState()};
-    grid.appendChild(card); const c=card.querySelector("canvas"); c.width=300;c.height=169;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.fillStyle="#999";x.font="16px sans-serif";x.fillText(`白板 ${page}`,12,24);
+    grid.appendChild(card); drawWhiteboardThumb(card.querySelector("canvas"), page);
   }
 }
-async function insertWhiteboardPage() {
-  const at=Math.max(1,Math.min(S.wbPages+1,+(S.sorterSelectedId||"wb:1").split(":")[1]||1));
-  const order=Array.from({length:S.wbPages},(_,i)=>i+1);order.splice(at-1,0,0);remapWhiteboardPages(order);S.wbPage=at;S.sorterSelectedId=`wb:${at}`;scheduleRecoverySave();renderSorter();await render();broadcastState();toast(`白板を ${at} ページ目へ差し込みました`);
+const whiteboardObjects = key =>
+  [...(S.layers[key] || []), ...(S.draftLayers[key] || []), ...(S.memoLayers[key] || [])];
+
+/* 白板のサムネイル。以前は白い四角に「白板 N」と書くだけで、どのページも同じ見た目だった。
+   本番画面に出ないシャドウ（memoLayers・shadow:true）や下書きまで含めて実際の書込みを縮小して描く。
+   座標は 0〜1 の正規化値を S.w / S.h 倍して使う決まりなので、その比率だけ ctx を縮めれば
+   本番と同じ描画関数をそのまま流用できる。 */
+function drawWhiteboardThumb(canvas, page) {
+  const key = `wb:${page}`;
+  const baseW = S.w || 1280, baseH = S.h || Math.round(baseW * 9 / 16);
+  const w = 320, h = Math.max(1, Math.round(w * baseH / baseW));
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);
+  if (!whiteboardObjects(key).length) {
+    ctx.fillStyle = "#bbb"; ctx.font = `${Math.round(h / 8)}px sans-serif`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("空白", w / 2, h / 2);
+    return;
+  }
+  ctx.save();
+  ctx.scale(w / baseW, h / baseH);
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  paintLayerInk(ctx, key);
+  ctx.restore();
+}
+
+/* 縮小した絵だけでは似たページを見分けにくいので、見出しに使える文字と中身の内訳も添える。 */
+function whiteboardSummary(page) {
+  const key = `wb:${page}`;
+  const live = S.layers[key] || [], drafts = S.draftLayers[key] || [], memos = S.memoLayers[key] || [];
+  const shadows = live.filter(o => o.shadow);
+  const text = whiteboardObjects(key)
+    .filter(o => o.type === "text")
+    .map(o => (o.lines || []).join(" ").replace(/\s+/g, " ").trim())
+    .find(Boolean) || "";
+  const counts = [
+    [live.length - shadows.length, "書込み"],
+    [shadows.length + memos.length, "シャドウ"],
+    [drafts.length, "下書き"],
+  ].filter(([n]) => n > 0).map(([n, name]) => `${name}${n}`).join("・");
+  const label = text ? (text.length > 22 ? text.slice(0, 22) + "…" : text) : (counts || "空白");
+  return { label, title: text ? `${text}\n${counts}` : (counts || "空白ページ") };
+}
+
+/* 白板の差込・削除は一覧画面とツールバーの両方から呼ぶ。どちらもページ番号がずれて
+   書込みごと動く／消える操作なので、必ず「はい／いいえ」で確認してから実行する。 */
+async function insertWhiteboardAt(at) {
+  at = Math.max(1, Math.min(S.wbPages + 1, at || 1));
+  if (!confirm(`${at} ページ目に新しい白板を差し込みます。よろしいですか？`)) return;
+  commitText();
+  const order = Array.from({ length: S.wbPages }, (_, i) => i + 1);
+  order.splice(at - 1, 0, 0);                 // 0 は「まだ書込みの無い新しいページ」の目印
+  remapWhiteboardPages(order);
+  S.wbPage = at; S.sorterSelectedId = `wb:${at}`;
+  scheduleRecoverySave(); renderSorter(); await render(); broadcastState();
+  toast(`白板を ${at} ページ目へ差し込みました`);
+}
+
+async function deleteWhiteboardAt(at) {
+  if (!at || at > S.wbPages) return toast("削除する白板を選んでください");
+  if (S.wbPages === 1) return toast("最後の白板ページは削除できません");
+  if (!confirm(`白板 ${at} ページ目を、書込み・シャドウごと削除します。よろしいですか？`)) return;
+  commitText();
+  const order = Array.from({ length: S.wbPages }, (_, i) => i + 1).filter(page => page !== at);
+  remapWhiteboardPages(order);
+  S.wbPage = Math.min(at, S.wbPages); S.sorterSelectedId = `wb:${S.wbPage}`;
+  scheduleRecoverySave(); renderSorter(); await render(); broadcastState();
+  toast(`白板 ${at} ページ目を削除しました`);
+}
+
+function insertWhiteboardPage() {
+  return insertWhiteboardAt(+(S.sorterSelectedId || "wb:1").split(":")[1] || 1);
 }
 
 async function drawSorterThumb(canvas, item, source) {
@@ -2755,12 +2969,7 @@ async function drawSorterThumb(canvas, item, source) {
 }
 
 async function deleteSorterPage() {
-  if (S.mode === "wb") {
-    const at=+(S.sorterSelectedId||"wb:0").split(":")[1]; if(!at)return toast("削除する白板を選んでください");
-    if(S.wbPages===1)return toast("最後の白板ページは削除できません");
-    if(!confirm("選択した白板と書込みを削除します。よろしいですか？"))return;
-    const order=Array.from({length:S.wbPages},(_,i)=>i+1).filter(p=>p!==at);remapWhiteboardPages(order);S.wbPage=Math.min(at,S.wbPages);S.sorterSelectedId=`wb:${S.wbPage}`;scheduleRecoverySave();renderSorter();await render();broadcastState();return;
-  }
+  if (S.mode === "wb") return deleteWhiteboardAt(+(S.sorterSelectedId || "wb:0").split(":")[1]);
   const id = S.sorterSelectedId, at = S.pdfOrder.findIndex(p => p.id === id);
   if (at < 0) return toast("削除するページを選んでください");
   if (S.pdfOrder.length === 1) return toast("PDFの最後の1ページは削除できません");
@@ -2797,13 +3006,19 @@ function updateUI() {
   $("btnShadow").classList.toggle("on", S.shadowMode);
   $("btnAdd").disabled = S.mode === "pdf";
   $("btnAdd").style.opacity = S.mode === "pdf" ? .4 : 1;
+  for (const id of ["btnInsertPage", "btnDeletePage"]) {
+    $(id).disabled = S.mode !== "wb";
+    $(id).style.opacity = S.mode !== "wb" ? .4 : 1;
+  }
   $("remoteDot").classList.toggle("on", remoteConnected);
   $("remoteDot").dataset.tip = remoteConnected ? "iPad接続中" : "iPad未接続（server.jsを起動してください）";
   broadcastState();
 }
 
 function toggleBar() {
-  if ($("bar").classList.toggle("hidden")) toast("メニューを隠しました — H で再表示");
+  const hidden = $("bar").classList.toggle("hidden");
+  render();                       // 隠した／出した分だけスライドの大きさを取り直す
+  if (hidden) toast("メニューを隠しました — H で再表示");
 }
 
 async function startNewPresentation() {
@@ -2870,7 +3085,7 @@ $("btnCopy").onclick = copySelectedObjects;
 $("btnPaste").onclick = pasteSelectedObjects;
 $("btnImage").onclick = () => $("imageFile").click();
 $("btnSave").onclick = savePNG;
-$("btnSaveAll").onclick = saveAllPNG;
+$("btnSaveAll").onclick = saveAllPDF;
 $("btnDraftSave").onclick = savePresentationPack;
 $("btnDraftLoad").onclick = () => $("draftFile").click();
 $("btnPackAppend").onclick = () => $("appendPackFile").click();
@@ -2882,6 +3097,9 @@ $("sortReplace").onclick = () => {
 };
 $("sortDelete").onclick = deleteSorterPage;
 $("sortInsert").onclick = insertWhiteboardPage;
+$("displayWarn").onclick = () => { displayWarnMuted = true; updateDisplayWarning(); };
+$("btnInsertPage").onclick = () => S.mode === "wb" ? insertWhiteboardAt(S.wbPage) : toast("白板モードのときに使えます  ·  W");
+$("btnDeletePage").onclick = () => S.mode === "wb" ? deleteWhiteboardAt(S.wbPage) : toast("白板モードのときに使えます  ·  W");
 $("sorter").onclick = e => { if (e.target === $("sorter")) closeSorter(); };
 $("pageFile").onchange = async e => {
   const file = e.target.files[0], action = pageFileAction; e.target.value = ""; pageFileAction = null;
