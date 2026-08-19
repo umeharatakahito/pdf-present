@@ -41,8 +41,11 @@
   #bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
     background: var(--ui-bg); border-radius: 10px; padding: 7px 12px; display: flex; flex-direction: column; gap: 6px;
     align-items: center; font-size: 12px; z-index: 40; user-select: none;
-    backdrop-filter: blur(6px); white-space: nowrap; }
-  #bar .barRow { display: flex; gap: 8px; align-items: center; justify-content: center; }
+    backdrop-filter: blur(6px); white-space: nowrap;
+    /* 内容の自然な幅まで広げ、画面に入らない時だけ折り返す。既定の shrink-to-fit だと
+       親要素の幅で早々に折り返してしまい、スライドの高さを無駄に削ってしまう。 */
+    width: max-content; max-width: calc(100vw - 40px); }
+  #bar .barRow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
   #bar.hidden { display: none; }
   #bar button { background: #333; color: #eee; border: 0; border-radius: 6px; padding: 5px 9px;
     cursor: pointer; font-size: 12px; }
@@ -84,6 +87,8 @@
   #textbox { position: absolute; z-index: 30; outline: 1px dashed rgba(37,99,235,.8); outline-offset: 3px;
     white-space: pre-wrap; overflow-wrap: break-word; min-width: 40px; min-height: 1.2em;
     line-height: 1.2; display: none; caret-color: currentColor; }
+
+  #buildTag { color: #7a7a86; font-size: 11px; letter-spacing: .02em; }
 
   #toast { position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
     background: var(--ui-bg); padding: 7px 16px; border-radius: 20px; font-size: 12px;
@@ -207,12 +212,13 @@
   <div class="sep"></div>
   <span id="remoteDot" data-tip="iPad未接続（server.jsを起動してください）"></span>
   <button id="btnHelp" data-tip="ショートカット一覧  ·  F1 / ?">?</button>
+  <span id="buildTag" data-tip="この画面の版数。古い画面を掴んでいないかの確認用">-</span>
   </div>
 </div>
 
 <div id="help">
   <div class="box">
-    <h2>ショートカット</h2>
+    <h2>ショートカット<span id="helpBuild" style="font-size:12px;color:#888;font-weight:400;margin-left:10px"></span></h2>
     <div class="col">
       <table>
         <tr><td><b>描く</b></td><td>左ドラッグ = フリーハンド</td></tr>
@@ -294,7 +300,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0819-c";
+  const BUILD = "0819-d";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -3311,7 +3317,9 @@ $("btnHelp").onclick = () => $("help").classList.add("show");
 $("help").onclick = () => $("help").classList.remove("show");
 $("btnTakeOver").onclick = takeOver;
 
-/* 古いキャッシュのまま操作していないか判別できるよう、起動時に版数を出す */
+/* 古いキャッシュのまま操作していないか判別できるよう、版数を常時表示しつつ起動時にも出す */
+$("buildTag").textContent = BUILD;
+$("helpBuild").textContent = "バージョン " + BUILD;
 toast("この画面のバージョン: " + BUILD);
 
 /* ---------- キーボード ---------- */
