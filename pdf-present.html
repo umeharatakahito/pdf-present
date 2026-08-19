@@ -190,6 +190,7 @@
    <button id="btnClear" data-tip="このページを全消し  ·  E">全消去</button>
    <button id="btnNew" data-tip="現在の画面と前回復元データを消去して新規開始">新規</button>
    <button id="btnShadow" data-tip="範囲内をiPad専用メモとして指定  ·  S">シャドウ</button>
+   <button id="btnDraftMode" data-tip="書込みをクリック／範囲指定で下書き（グレー・未送出）に。下書きをクリックで本描画へ戻す  ·  D">下書き</button>
    <button id="btnCopy" data-tip="編集モード：選択したオブジェクトをコピー　Ctrl+C">コピー</button>
   <button id="btnPaste" data-tip="編集モード：コピーしたオブジェクトを貼り付け　Ctrl+V">貼付</button>
   <button id="btnImage" data-tip="画像／GIFファイルを貼り付け">画像/GIF</button>
@@ -230,7 +231,8 @@
         <tr><td><b>一括PDF</b></td><td>全ページを1つのPDFへ。未送出の下書きも本来の色で入る</td></tr>
         <tr><td><b>頁差込／頁削除</b></td><td>白板をいまのページの手前に差し込む／このページを削除（どちらも確認あり）</td></tr>
         <tr><td><b>セット保存／セット開く</b></td><td>PDF・下書き・iPad専用メモを1ファイル化</td></tr>
-        <tr><td><b>シャドウ</b></td><td>範囲内を次回iPadだけに見える送出不能メモへ指定</td></tr>
+        <tr><td><b>シャドウ</b></td><td>範囲内を次回iPadだけに見える送出不能メモへ指定。<b>どのモードでも右クリックで削除</b></td></tr>
+        <tr><td><b>下書き</b><kbd>D</kbd></td><td>書込みをクリック／範囲指定で下書きに。下書きはクリックで本描画へ・右クリックで削除</td></tr>
         <tr><td><b>貼り付け画像をクリック</b></td><td>選択後、枠内ドラッグで移動・右下□で拡大縮小</td></tr>
         <tr><td><kbd>1</kbd>〜<kbd>5</kbd></td><td>ポインター／描画／編集／テキスト／送り</td></tr>
         <tr><td><kbd>3</kbd> / <b>編集</b></td><td>全オブジェクトを選択・移動・右下□で拡大縮小</td></tr>
@@ -292,7 +294,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0819-b";
+  const BUILD = "0819-c";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -336,6 +338,7 @@ const S = {
   rectErase: null,          // Ctrl+右ドラッグで範囲選択して消す時の始点
   eraserMode: false,        // iPadから指定される消しゴムモード（iPadのペンが消しゴムになる）
   shadowMode: false, shadowSelecting: false,
+  draftMode: false, draftSelecting: false,
   selectedShadow: null, shadowTransform: null,
   selectedImage: null, imageTransform: null,
   editMode: false, selectedObjects: [], objectTransform: null, editSelecting: false,
@@ -384,7 +387,7 @@ function recoveryState() {
     wbPage: S.wbPage, wbPages: S.wbPages, bbPage: S.bbPage, bbPages: S.bbPages,
     layers: cloneJSON(S.layers), draftLayers: cloneJSON(S.draftLayers), memoLayers: cloneJSON(S.memoLayers),
     color: S.color, width: S.width, textSize: S.textSize,
-    tool: S.sendMode ? "send" : S.shadowMode ? "shadow" : S.editMode ? "edit" : S.textMode ? "text" : S.laserMode ? "laser" : "draw",
+    tool: S.sendMode ? "send" : S.shadowMode ? "shadow" : S.draftMode ? "draftMode" : S.editMode ? "edit" : S.textMode ? "text" : S.laserMode ? "laser" : "draw",
     pointerHold: S.pointerHold,
   };
 }
@@ -451,7 +454,7 @@ async function restoreRecoverySnapshot() {
     S.textSize = Math.min(200, Math.max(8, saved.textSize || 28));
     imageStore.clear();
     for (const [id, dataURL] of Object.entries(savedImages || {})) registerImageWithId(id, dataURL, "operator");
-    S.sendMode = saved.tool === "send"; S.shadowMode = saved.tool === "shadow";
+    S.sendMode = saved.tool === "send"; S.shadowMode = saved.tool === "shadow"; S.draftMode = saved.tool === "draftMode";
     S.editMode = saved.tool === "edit"; S.textMode = saved.tool === "text"; S.laserMode = saved.tool === "laser";
     S.pointerHold = !!saved.pointerHold;
     $("drop").classList.add("hide"); $("bar").classList.remove("hidden");
@@ -529,13 +532,14 @@ function drawModeCursor(ctx, x, y, tool) {
     ctx.strokeStyle = "#7c3aed"; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x + 13, y + 30); ctx.lineTo(x + 13, y + 5); ctx.stroke();
     ctx.fillStyle = "#7c3aed"; ctx.beginPath(); ctx.moveTo(x + 13, y); ctx.lineTo(x + 2, y + 13); ctx.lineTo(x + 24, y + 13); ctx.closePath(); ctx.fill();
   } else {
-    ctx.save(); ctx.translate(x, y); ctx.rotate(-.55); ctx.fillStyle = tool === "shadow" ? "#8b5cf6" : "#f8fafc";
-    ctx.strokeStyle = tool === "shadow" ? "#5b21b6" : "#dc2626";
+    ctx.save(); ctx.translate(x, y); ctx.rotate(-.55);
+    ctx.fillStyle = tool === "shadow" ? "#8b5cf6" : tool === "draft" ? "#9ca3af" : "#f8fafc";
+    ctx.strokeStyle = tool === "shadow" ? "#5b21b6" : tool === "draft" ? "#374151" : "#dc2626";
     ctx.fillRect(0, -7, 29, 14); ctx.strokeRect(0, -7, 29, 14);
     ctx.beginPath(); ctx.moveTo(17, -7); ctx.lineTo(17, 7); ctx.stroke();
     ctx.restore();
   }
-  const glyph = { edit:"↖", send:"↑", eraser:"⌫", rangeEraser:"▣", shadow:"S" }[tool] || "⌫";
+  const glyph = { edit:"↖", send:"↑", eraser:"⌫", rangeEraser:"▣", shadow:"S", draft:"下" }[tool] || "⌫";
   const bx = x + 31, by = y - 19;
   ctx.beginPath(); ctx.arc(bx, by, 13, 0, Math.PI * 2); ctx.fillStyle = "rgba(18,18,22,.94)"; ctx.fill();
   ctx.strokeStyle = tool === "send" ? "#a78bfa" : tool === "edit" ? "#60a5fa" : "#f87171"; ctx.lineWidth = 2; ctx.stroke();
@@ -611,6 +615,7 @@ function animateLaser() {
     else if (S.editMode) drawModeCursor(hctx, at.x, at.y, "edit");
     else if (S.erasing) drawModeCursor(hctx, at.x, at.y, S.rectErase ? "rangeEraser" : "eraser");
     else if (S.shadowMode) drawModeCursor(hctx, at.x, at.y, "shadow");
+    else if (S.draftMode) drawModeCursor(hctx, at.x, at.y, "draft");
     else drawPencilCursor(hctx, at.x, at.y, S.color, S.width,
                           remoteFresh && hoverKind ? hoverKind : activeWindowsShape());
   }
@@ -708,6 +713,7 @@ function studioTool() {
   if (S.laserMode) return "laser";
   if (S.erasing) return S.rectErase ? "rangeEraser" : "eraser";
   if (S.shadowMode) return "shadow";
+  if (S.draftMode) return "draft";
   return activeWindowsShape();
 }
 function broadcastCursor(p, visible = true, dragging = false) {
@@ -1684,6 +1690,24 @@ wrap.addEventListener("pointerdown", e => {
     e.preventDefault(); return;
   }
 
+  if (S.draftMode && e.button === 2) {
+    const draftHit = pickDraft(p);
+    if (draftHit) removeDraftObject(draftHit);
+    else { const shadowHit = pickShadow(p); if (shadowHit) deleteShadowObject(shadowHit); else toast("削除する下書きを右クリックしてください"); }
+    e.preventDefault(); return;
+  }
+
+  if (S.draftMode && e.button === 0) {
+    commitText();
+    const liveHit = pick(p);
+    if (liveHit && !liveHit.shadow) { pushUndo(); convertToDrafts([liveHit]); toast("下書きにしました（受講者画面には出ません）"); e.preventDefault(); return; }
+    const draftHit = pickDraft(p);
+    if (draftHit) { pushUndo(); convertToLive([draftHit]); toast("本描画に戻しました"); e.preventDefault(); return; }
+    wrap.setPointerCapture(e.pointerId);
+    S.drawing = true; S.draftSelecting = true; S.start = p;
+    e.preventDefault(); return;
+  }
+
   if (e.button === 0 && S.editMode) {
     commitText();
     const selectedMode = editTransformMode(p);
@@ -1709,7 +1733,7 @@ wrap.addEventListener("pointerdown", e => {
     e.preventDefault(); return;
   }
 
-  if (e.button === 0 && !S.shadowMode && !S.textMode && !S.laserMode) {
+  if (e.button === 0 && !S.shadowMode && !S.draftMode && !S.textMode && !S.laserMode) {
     if (S.selectedImage) {
       const mode = imageTransformMode(S.selectedImage, p);
       if (mode) {
@@ -1756,7 +1780,12 @@ wrap.addEventListener("pointerdown", e => {
       e.preventDefault(); return;
     }
 
-    // 2. それ以外なら、右ドラッグによる消しゴム処理を開始（離した距離で単発か判定）
+    // 2. シャドウの上ならモードを問わずそのシャドウだけ削除する（消しゴムは始めない）。
+    //    シャドウモードに入らないと消せないのは手数が多すぎるため。
+    const shadowHit = pickShadow(p);
+    if (shadowHit) { deleteShadowObject(shadowHit); e.preventDefault(); return; }
+
+    // 3. それ以外なら、右ドラッグによる消しゴム処理を開始（離した距離で単発か判定）
     commitText();
     wrap.setPointerCapture(e.pointerId);
     pushUndo();
@@ -1813,9 +1842,11 @@ wrap.addEventListener("pointermove", e => {
   }
   if (S.imageTransform) { updateImageTransform(p, e.shiftKey); return; }
 
-  if (S.drawing && S.shadowSelecting) {
+  if (S.drawing && (S.shadowSelecting || S.draftSelecting)) {
     clearCtx(vctx, preC);
-    vctx.save(); vctx.strokeStyle = "rgba(124,58,237,.95)"; vctx.fillStyle = "rgba(124,58,237,.12)";
+    vctx.save();
+    if (S.draftSelecting) { vctx.strokeStyle = "rgba(107,114,128,.95)"; vctx.fillStyle = "rgba(107,114,128,.14)"; }
+    else { vctx.strokeStyle = "rgba(124,58,237,.95)"; vctx.fillStyle = "rgba(124,58,237,.12)"; }
     vctx.lineWidth = 2; vctx.setLineDash([7, 5]);
     vctx.strokeRect(S.start.x, S.start.y, p.x - S.start.x, p.y - S.start.y);
     vctx.fillRect(S.start.x, S.start.y, p.x - S.start.x, p.y - S.start.y);
@@ -1895,6 +1926,21 @@ function endStroke(e) {
     S.layers[layerKey()] = list.map(o => chosen.has(o) ? { ...o, shadow: !allShadow } : o);
     redraw(); broadcastState();
     toast(allShadow ? `${selected.length}個のシャドウを解除しました` : `${selected.length}個をiPad専用メモに指定しました`);
+    return;
+  }
+
+  if (S.draftSelecting) {
+    S.drawing = false; S.draftSelecting = false; clearCtx(vctx, preC);
+    const a = S.start;
+    const box = { x1: Math.min(a.x, p.x), y1: Math.min(a.y, p.y),
+                  x2: Math.max(a.x, p.x), y2: Math.max(a.y, p.y) };
+    if (box.x2 - box.x1 < 4 || box.y2 - box.y1 < 4) return;
+    const liveSel = objs().filter(o => !o.shadow && insideBox(o, box));
+    const draftSel = draftObjs().filter(o => insideBox(o, box));
+    if (!liveSel.length && !draftSel.length) return toast("範囲内に図形がありません");
+    pushUndo();
+    if (liveSel.length) { convertToDrafts(liveSel); toast(liveSel.length + "個を下書きにしました"); }
+    else { convertToLive(draftSel); toast(draftSel.length + "個を本描画に戻しました"); }
     return;
   }
 
@@ -2246,31 +2292,44 @@ async function loadPresentationPack(file) {
       S.mode = data.state?.mode === "bb" ? "bb" : "wb";
       $("drop").classList.add("hide"); $("bar").classList.remove("hidden"); wrap.classList.add("drawing");
     }
+    /* 授業のやり直しなら全部を下書きに戻したいが、中断からの再開なら本描画は本描画のまま
+       開きたい。決め打ちせず開くたびに選ばせる。 */
+    const toDraft = confirm(
+      "読み込んだ書込みをすべて「下書き」（グレー・受講者画面に出ない）にしますか？\n\n" +
+      "［OK］すべて下書きにする（授業をやり直す時）\n" +
+      "［キャンセル］保存した時のまま開く（本描画は本描画のまま）");
     if (data.version >= 3) {
-      // セットを開くと、前回の通常描画も既存下書きもすべて灰色下書きへ変換する
       S.layers = {};
       S.draftLayers = {};
-      const live = data.liveLayers || {}, drafts = data.draftLayers || {};
-      const keys = new Set([...Object.keys(live), ...Object.keys(drafts)]);
-      for (const key of keys) S.draftLayers[key] = cloneJSON([...(drafts[key] || []), ...(live[key] || [])]);
+      if (toDraft) {
+        const live = data.liveLayers || {}, drafts = data.draftLayers || {};
+        const keys = new Set([...Object.keys(live), ...Object.keys(drafts)]);
+        for (const key of keys) S.draftLayers[key] = cloneJSON([...(drafts[key] || []), ...(live[key] || [])]);
+      } else {
+        S.layers = cloneJSON(data.liveLayers || {});
+        S.draftLayers = cloneJSON(data.draftLayers || {});
+      }
       S.memoLayers = cloneJSON(data.memoLayers || {});
     } else {
-      // v2は通常描画と下書きがlayersへ混在していたため、従来どおり下書きとして読み込む
-      S.layers = {};
-      S.draftLayers = cloneJSON(data.layers || {});
+      // v2は通常描画と下書きがlayersへ混在していたため区別できない。選択に応じてどちらか一方へ入れる
+      S.layers = toDraft ? {} : cloneJSON(data.layers || {});
+      S.draftLayers = toDraft ? cloneJSON(data.layers || {}) : {};
       S.memoLayers = cloneJSON(data.memos || {});
     }
     ensureDraftIds(S.draftLayers); ensureDraftIds(S.memoLayers);
     for (const [id, dataURL] of Object.entries(data.images || {})) registerImageWithId(id, dataURL, "operator");
     sentImages = new Set();
     sendImagesFor([...Object.values(S.draftLayers).flat(), ...Object.values(S.memoLayers).flat()], "operator");
+    sendImagesFor(Object.values(S.layers).flat().filter(o => !o.shadow), "public");
     S.pdfPage = Math.max(1, Math.min(data.state?.pdfPage || 1, S.pdfPages || 1));
     S.wbPage = Math.max(1, Math.min(data.state?.wbPage || 1, S.wbPages));
     S.bbPage = Math.max(1, Math.min(data.state?.bbPage || 1, S.bbPages));
     await render(); broadcastState();
     const d = Object.values(S.draftLayers).reduce((n, a) => n + a.length, 0);
     const m = Object.values(S.memoLayers).reduce((n, a) => n + a.length, 0);
-    toast(`セットを開きました：すべて下書き化 ${d}個・シャドウ${m}個`);
+    const liveCount = Object.values(S.layers).reduce((n, a) => n + a.length, 0);
+    toast(toDraft ? `セットを開きました：すべて下書き化 ${d}個・シャドウ${m}個`
+                  : `セットを開きました：本描画 ${liveCount}個・下書き ${d}個・シャドウ${m}個`);
   } catch (err) {
     toast("セットを開けませんでした: " + err.message);
   }
@@ -2772,7 +2831,7 @@ function disableSendMode() {
 }
 
 function setTextMode(on) {
-  if (on) { disableSendMode(); S.shadowMode = false; S.editMode=false; S.selectedObjects=[]; wrap.classList.remove("editing"); }
+  if (on) { disableSendMode(); S.shadowMode = false; S.draftMode = false; S.editMode=false; S.selectedObjects=[]; wrap.classList.remove("editing"); }
   S.textMode = on;
   if (on && S.laserMode) setLaserMode(false);
   wrap.classList.toggle("texting", on);
@@ -2783,7 +2842,7 @@ function setTextMode(on) {
 function setDrawMode() {
   commitText();
   disableSendMode();
-  S.textMode = S.laserMode = S.editMode = S.shadowMode = false;
+  S.textMode = S.laserMode = S.editMode = S.shadowMode = S.draftMode = false;
   S.selectedObjects = []; S.selectedImage = null;
   wrap.classList.remove("texting", "lasering", "editing", "erasing");
   wrap.classList.add("drawing");
@@ -2794,7 +2853,7 @@ function setSendMode(on) {
   S.sendMode = on;
   if (!on) { S.sendTracing=false; S.sendTraceIds=null; }
   if (on) {
-    commitText(); S.textMode = S.laserMode = S.editMode = S.shadowMode = false;
+    commitText(); S.textMode = S.laserMode = S.editMode = S.shadowMode = S.draftMode = false;
     S.selectedObjects = []; wrap.classList.remove("texting", "lasering", "editing"); wrap.classList.add("drawing"); redraw();
   }
   if (ws && ws.readyState === 1 && !passive) ws.send(JSON.stringify({ t:"remoteMode", value:on ? "replay" : "off" }));
@@ -2802,7 +2861,7 @@ function setSendMode(on) {
 }
 
 function setLaserMode(on) {
-  if (on) { disableSendMode(); S.shadowMode = false; S.editMode=false; S.selectedObjects=[]; wrap.classList.remove("editing"); }
+  if (on) { disableSendMode(); S.shadowMode = false; S.draftMode = false; S.editMode=false; S.selectedObjects=[]; wrap.classList.remove("editing"); }
   S.laserMode = on;
   if (on && S.textMode) setTextMode(false);
   wrap.classList.toggle("lasering", on);
@@ -2819,7 +2878,7 @@ function setPointerHold(on) {
 }
 
 function setEditMode(on) {
-  commitText(); S.editMode=on; S.shadowMode=false; S.selectedImage=null;
+  commitText(); S.editMode=on; S.shadowMode=false; S.draftMode=false; S.selectedImage=null;
   if(on){disableSendMode();S.textMode=false;S.laserMode=false;toast("編集モード：描画・下書き・シャドウを選択／移動／右下□で拡大縮小");}
   else S.selectedObjects=[];
   wrap.classList.toggle("editing",on);wrap.classList.toggle("texting",S.textMode);
@@ -2829,7 +2888,7 @@ function setEditMode(on) {
 
 function setShadowMode(on) {
   commitText();
-  S.shadowMode = on;
+  S.shadowMode = on; if (on) S.draftMode = false;
   if (!on) { S.selectedShadow=null; S.shadowTransform=null; }
   if (on) { disableSendMode(); S.textMode = false; S.laserMode = false; S.editMode=false; S.selectedObjects=[]; wrap.classList.remove("editing"); toast("シャドウ：既存はドラッグ移動・右クリック削除／空所は範囲指定"); }
   wrap.classList.toggle("texting", S.textMode);
@@ -2837,6 +2896,44 @@ function setShadowMode(on) {
   wrap.classList.toggle("drawing", !S.textMode && !S.laserMode);
   updateUI();
   broadcastState();
+}
+
+/* 書込み⇄下書きの相互変換。下書きはグレー破線・受講者画面に出ない・iPadの「送り」で本描画へ戻せる。
+   これまで下書きはセット保存→読み込みでしか作れなかったが、モードとして直接指定できるようにする。 */
+function convertToDrafts(targets) {
+  const chosen = new Set(targets);
+  S.layers[layerKey()] = objs().filter(o => !chosen.has(o));
+  const list = (S.draftLayers[layerKey()] ||= []);
+  for (const o of targets) { const copy = { ...o }; delete copy.shadow; delete copy.oid; list.push(copy); }
+  ensureDraftIds(S.draftLayers);
+  sendImagesFor(targets, "operator");
+  redraw(); broadcastState(); scheduleRecoverySave();
+}
+function convertToLive(targets) {
+  const chosen = new Set(targets);
+  S.draftLayers[layerKey()] = draftObjs().filter(o => !chosen.has(o));
+  const live = objs();
+  for (const o of targets) { const copy = { ...o }; delete copy.draftId; delete copy.oid; live.push(copy); }
+  sendImagesFor(targets, "public");
+  redraw(); broadcastState(); scheduleRecoverySave();
+}
+function removeDraftObject(o) {
+  pushUndo();
+  S.draftLayers[layerKey()] = draftObjs().filter(x => x !== o);
+  redraw(); broadcastState(); scheduleRecoverySave(); toast("下書きを削除しました");
+}
+function setDraftMode(on) {
+  commitText();
+  S.draftMode = on;
+  if (on) {
+    disableSendMode(); S.textMode = false; S.laserMode = false; S.editMode = false; S.shadowMode = false;
+    S.selectedObjects = []; S.selectedShadow = null; wrap.classList.remove("editing");
+    toast("下書き指定：書込みをクリック／範囲指定で下書きに。下書きはクリックで本描画へ・右クリックで削除");
+  }
+  wrap.classList.toggle("texting", S.textMode);
+  wrap.classList.toggle("lasering", S.laserMode);
+  wrap.classList.toggle("drawing", !S.textMode && !S.laserMode);
+  updateUI(); broadcastState();
 }
 
 /* ---------- PDF 読み込み ---------- */
@@ -3092,12 +3189,13 @@ function updateUI() {
   [...swWrap.children].forEach(d => d.classList.toggle("on", d.dataset.c === S.color));
   $("btnWb").classList.toggle("on", S.mode === "wb");
   $("btnText").classList.toggle("on", S.textMode);
-  $("btnDraw").classList.toggle("on", !S.textMode && !S.editMode && !S.laserMode && !S.shadowMode && !S.sendMode);
+  $("btnDraw").classList.toggle("on", !S.textMode && !S.editMode && !S.laserMode && !S.shadowMode && !S.draftMode && !S.sendMode);
   $("btnEdit").classList.toggle("on", S.editMode);
   $("btnLaser").classList.toggle("on", S.laserMode);
   $("btnPointerHold").classList.toggle("on", S.pointerHold);
   $("btnSend").classList.toggle("on", S.sendMode);
   $("btnShadow").classList.toggle("on", S.shadowMode);
+  $("btnDraftMode").classList.toggle("on", S.draftMode);
   $("btnAdd").disabled = S.mode === "pdf";
   $("btnAdd").style.opacity = S.mode === "pdf" ? .4 : 1;
   for (const id of ["btnInsertPage", "btnDeletePage"]) {
@@ -3175,6 +3273,7 @@ $("btnClear").onclick = clearPage;
 $("btnNew").onclick = startNewPresentation;
 $("btnUndo").onclick = undo;
 $("btnShadow").onclick = () => setShadowMode(!S.shadowMode);
+$("btnDraftMode").onclick = () => setDraftMode(!S.draftMode);
 $("btnCopy").onclick = copySelectedObjects;
 $("btnPaste").onclick = pasteSelectedObjects;
 $("btnImage").onclick = () => $("imageFile").click();
@@ -3262,6 +3361,7 @@ addEventListener("keydown", e => {
   if (k === "t") return setTextMode(!S.textMode);
   if (k === "v") return setEditMode(!S.editMode);
   if (k === "s") return setShadowMode(!S.shadowMode);
+  if (k === "d") return setDraftMode(!S.draftMode);
   if ((e.key === "Delete" || e.key === "Backspace") && S.editMode && S.selectedObjects.length) {
     e.preventDefault();pushUndo();const selected=new Set(S.selectedObjects);
     S.layers[layerKey()]=objs().filter(o=>!selected.has(o));
