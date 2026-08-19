@@ -98,6 +98,14 @@ function messageForRole(str, role) {
   return JSON.stringify(msg);
 }
 
+/* 受講者画面が何台繋がっているかをプレゼン画面へ知らせる。ページ側の自己申告と違い、
+   タブを閉じた・クラッシュした・古い版のまま、のどれでもソケットの接続断で確実に検知できる。 */
+function broadcastDisplayPresence() {
+  let count = 0;
+  for (const role of clients.values()) if (role === "display") count++;
+  broadcast(JSON.stringify({ t: "displayPresence", count }));
+}
+
 function broadcast(str, exceptSocket) {
   const frames = new Map();
   for (const [s, role] of clients) {
@@ -152,6 +160,7 @@ server.on("upgrade", (req, socket) => {
           const msg = JSON.parse(text);
           if (msg.t === "hello" && ["studio", "remote", "display"].includes(msg.role)) {
             clients.set(socket, msg.role);
+            broadcastDisplayPresence();   // 誰が繋がっても現在のdisplay数を配る（後から開いたプレゼン画面にも届く）
             continue;
           }
         } catch (_) {}
@@ -159,7 +168,11 @@ server.on("upgrade", (req, socket) => {
       }
     }
   });
-  socket.on("close", () => clients.delete(socket));
+  socket.on("close", () => {
+    const role = clients.get(socket);
+    clients.delete(socket);
+    if (role === "display") broadcastDisplayPresence();
+  });
   socket.on("error", () => clients.delete(socket));
 });
 
