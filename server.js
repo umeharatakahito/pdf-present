@@ -39,7 +39,12 @@ const server = http.createServer((req, res) => {
   if (!file.startsWith(ROOT)) { res.writeHead(403); return res.end("Forbidden"); }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end("Not Found"); }
-    res.writeHead(200, { "Content-Type": MIME[path.extname(file)] || "application/octet-stream" });
+    /* HTMLをキャッシュさせると、更新したのに古い画面のまま動いていて原因究明に時間を取られる。
+       LAN内の数KB〜数百KBなので毎回取り直して構わない。 */
+    res.writeHead(200, {
+      "Content-Type": MIME[path.extname(file)] || "application/octet-stream",
+      "Cache-Control": "no-store, must-revalidate",
+    });
     res.end(data);
   });
 });
@@ -75,9 +80,13 @@ function encodeFrame(str) {
   return Buffer.concat([header, data]);
 }
 
-const DISPLAY_MESSAGES = new Set(["state", "bg", "img", "live", "replayLive", "point", "hover", "hoverEnd", "cursor", "editPreview"]);
+const DISPLAY_MESSAGES = new Set(["state", "bg", "img", "live", "replayLive", "point", "hover", "hoverEnd", "cursor", "editPreview", "deck", "pdfSource"]);
+/* 資料そのもの（pdfSource）とページ割当（deck）は顧客画面だけが要る。iPadへ数MB流すと
+   ペンの反応が落ちるので中継しない。全文JSON.parseは背景画像で重くなるため、
+   自前の送信は必ず t を先頭に置く決まりを利用して先頭だけを見る。 */
+const DISPLAY_ONLY = ['{"t":"deck"', '{"t":"pdfSource"'];
 function messageForRole(str, role) {
-  if (role !== "display") return str;
+  if (role !== "display") return DISPLAY_ONLY.some(head => str.startsWith(head)) ? null : str;
   let msg;
   try { msg = JSON.parse(str); } catch (_) { return null; }
   if (!DISPLAY_MESSAGES.has(msg.t)) return null;

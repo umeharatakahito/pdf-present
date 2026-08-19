@@ -292,7 +292,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0810-d";
+  const BUILD = "0819-a";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -683,7 +683,7 @@ function connectWS() {
   catch (e) { scheduleWSRetry(); return; }
   ws.onopen = () => {
     ws.send(JSON.stringify({ t: "hello", role: "studio" }));
-    remoteConnected = true; updateUI(); broadcastBG(); broadcastState();
+    remoteConnected = true; lastDeckSignature = ""; updateUI(); broadcastBG(); broadcastState();
     broadcastMods(true);                 // 再接続時に解除状態を含め必ず同期する
   };
   ws.onclose = () => { remoteConnected = false; lastMods = ""; updateUI(); scheduleWSRetry(); };
@@ -725,6 +725,67 @@ function broadcastStudioLive(kind, a, b, path) {
   if (kind === "free") ws.send(JSON.stringify({ t: "live", origin: "windows", kind, pts: path.map(toN), color: S.color, width: S.width }));
   else ws.send(JSON.stringify({ t: "live", origin: "windows", kind, a: toN(a), b: toN(b), color: S.color, width: S.width }));
 }
+/* ---------- 顧客画面へPDF本体を渡す（受講者画面を自前描画で高精細にするため） ----------
+   主はこの pdf-present.html 。顧客画面は「どのPDFの何ページを」「どの大きさの枠に」描くかを
+   自分では決めず、ここから届く deck と state の stageW/stageH だけに従う。
+   顧客画面側はさらに、描いた絵をここから届く背景PNGと突き合わせて一致を確かめてから使う。 */
+let displayWantsPdf = false;          // display.html から要求が来て初めて資料を流す（iPad回線を無駄に使わない）
+let sentPdfSources = new Set();
+let lastDeckSignature = "";
+let sourceSendQueue = [], sourceSending = false;
+const PDF_CHUNK = 192 * 1024;         // 中継サーバーは顧客画面宛てを全文JSON解析するので小さく刻む
+const PDF_SEND_LIMIT = 80 * 1024 * 1024;   // これを超える資料は送らない。base64化で両画面のメモリが膨らむため
+
+const deckSignature = () =>
+  S.pdfSources.map(src => src.id).join(",") + "|" + S.pdfOrder.map(item => item.sourceId + "#" + item.sourcePage).join(",");
+
+function syncDisplayPdf(force = false) {
+  if (!displayWantsPdf || passive || !ws || ws.readyState !== 1) return;
+  const signature = deckSignature();
+  if (force || signature !== lastDeckSignature) {
+    lastDeckSignature = signature;
+    ws.send(JSON.stringify({
+      t: "deck",
+      order: S.pdfOrder.map(item => ({ sourceId: item.sourceId, sourcePage: item.sourcePage })),
+      sources: S.pdfSources.map(src => src.id),
+    }));
+  }
+  for (const source of S.pdfSources) {
+    if (sentPdfSources.has(source.id)) continue;
+    sentPdfSources.add(source.id);
+    queuePdfSource(source);
+  }
+}
+
+function queuePdfSource(source) {
+  if (!source.bytes || !source.bytes.byteLength) return;      // 転送済みで中身が無い場合は諦める
+  if (source.bytes.byteLength > PDF_SEND_LIMIT) {             // 大きすぎる資料は従来の画像送信のままにする
+    toast(`${source.name}は大きいため、受講者画面へは従来画質で表示します`);
+    return;
+  }
+  const base64 = arrayBufferToBase64(source.bytes);
+  const total = Math.max(1, Math.ceil(base64.length / PDF_CHUNK));
+  for (let seq = 0; seq < total; seq++) {
+    sourceSendQueue.push({ t: "pdfSource", id: source.id, name: source.name, seq, total,
+      chunk: base64.slice(seq * PDF_CHUNK, (seq + 1) * PDF_CHUNK) });
+  }
+  pumpSourceQueue();
+}
+
+/* 数MBを一気に送るとプレゼン画面の描画が固まる。1通ずつ間を空けて流す。 */
+function pumpSourceQueue() {
+  if (sourceSending) return;
+  sourceSending = true;
+  const step = () => {
+    if (!ws || ws.readyState !== 1) { sourceSendQueue = []; sourceSending = false; return; }
+    const job = sourceSendQueue.shift();
+    if (!job) { sourceSending = false; return; }
+    ws.send(JSON.stringify(job));
+    setTimeout(step, 15);
+  };
+  step();
+}
+
 function broadcastState() {
   scheduleRecoverySave();
   if (passive || !ws || ws.readyState !== 1) return;
@@ -744,6 +805,7 @@ function broadcastState() {
       stageW: S.w, stageH: S.h, build: BUILD,
       pid: PID, born: BORN,
     }));
+    syncDisplayPdf();
   }, 30);
 }
 
@@ -758,18 +820,18 @@ function broadcastBG() {
   const snap = document.createElement("canvas");
   snap.width = pdfC.width; snap.height = pdfC.height;
   snap.getContext("2d").drawImage(pdfC, 0, 0);
-  bgPending = { snap, w: S.w, h: S.h };
+  bgPending = { snap, w: S.w, h: S.h, board: S.mode, page: curPage() };
   clearTimeout(bgDebounce);
   bgDebounce = setTimeout(sendBGNow, 120);
 }
 function sendBGNow() {
   if (passive || !ws || ws.readyState !== 1 || !bgPending) return;
-  const { snap, w, h } = bgPending;
+  const { snap, w, h, board, page } = bgPending;
   bgPending = null;
   snap.toBlob(blob => {
     if (!blob) return;
     const reader = new FileReader();
-    reader.onload = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: "bg", dataURL: reader.result, w, h })); };
+    reader.onload = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: "bg", dataURL: reader.result, w, h, board, page })); };
     reader.readAsDataURL(blob);
   }, "image/png");
 }
@@ -791,6 +853,13 @@ setInterval(updateDisplayWarning, 1000);
 
 function handleRemoteMessage(msg) {
   if (msg.t === "displayAlive") return noteDisplayAlive(msg);
+  /* 顧客画面が（再）接続した。持っている資料IDを申告してくるので、足りない分だけ送る。 */
+  if (msg.t === "displaySync") {
+    displayWantsPdf = true;
+    sentPdfSources = new Set(msg.have || []);
+    syncDisplayPdf(true);
+    return;
+  }
   if (msg.t === "displayGone") { displaySeen = false; updateDisplayWarning(); return; }
   /* 他のプレゼン画面からの状態通知。後から開かれた方（bornが新しい方）を優先し、
      古い方は待機に回って送信を止める。これをしないと両者がiPadを奪い合う。 */

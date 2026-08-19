@@ -19,14 +19,21 @@
 <div id="wrap"><div id="surface"><canvas id="base"></canvas><canvas id="live"></canvas><canvas id="cursor"></canvas></div></div>
 <div id="gifPlayers" aria-hidden="true"></div>
 <div id="status">接続中…</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
 (() => {
 "use strict";
-const BUILD="0802-t";
+const BUILD="0819-a";
 const surface=document.getElementById("surface"), base=document.getElementById("base"), live=document.getElementById("live"), cursor=document.getElementById("cursor");
 const bctx=base.getContext("2d"), lctx=live.getContext("2d"), cctx=cursor.getContext("2d"), status=document.getElementById("status");
 let R={w:1280,h:720,aspect:16/9}, bg=null, objs=[], images=new Map(), mode="draw", sendMode=false, pointerHold=false, pointerWidth=4, viewKey="";
 let liveObject=null, replayShowing=false, replayApproach=null, cursors=new Map(), laserTrails=new Map(), ws=null, retry=null, frame=0;
+let board="pdf", page=1, bgBoard="", bgPage=0;              // いま出している背景がどのページのものか
+let deckOrder=[], pdfParts=new Map(), pdfDocs=new Map();    // プレゼン画面から届いた資料とページ割当
+let nativeBg=null, nativeKey="", nativeBusy=false, lastResyncAt=0, stageKnown=false;
+const renderCache=new Map(), verdicts=new Map();            // 描いたページ／照合結果
+const HAS_PDFJS=typeof pdfjsLib!=="undefined";
+if(HAS_PDFJS)pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 const toP=p=>({x:p.x*R.w,y:p.y*R.h}), scaleOf=o=>R.w/(o.w0||R.w);
 
 function layout(){
@@ -36,7 +43,7 @@ function layout(){
   for(const cv of [base,live,cursor]){cv.width=Math.max(1,Math.round(w*devicePixelRatio));cv.height=Math.max(1,Math.round(h*devicePixelRatio));cv.style.width=w+"px";cv.style.height=h+"px";const x=cv.getContext("2d");x.setTransform(devicePixelRatio*w/R.w,0,0,devicePixelRatio*h/R.h,0,0)}
   redraw();
 }
-addEventListener("resize",layout);
+addEventListener("resize",()=>{layout();updateNativeBackground()});
 
 function path(ctx,pts){if(!pts?.length)return;ctx.beginPath();ctx.moveTo(pts[0].x,pts[0].y);for(let i=1;i<pts.length;i++)ctx.lineTo(pts[i].x,pts[i].y);ctx.stroke()}
 function shape(ctx,kind,a,b,w){
@@ -56,7 +63,8 @@ function drawObject(ctx,o){
 }
 function redraw(){
   bctx.save();bctx.setTransform(1,0,0,1,0,0);bctx.clearRect(0,0,base.width,base.height);bctx.restore();
-  if(bg)bctx.drawImage(bg,0,0,R.w,R.h);else{bctx.fillStyle="#fff";bctx.fillRect(0,0,R.w,R.h)}
+  const backdrop=nativeBg||bg;
+  if(backdrop)bctx.drawImage(backdrop,0,0,R.w,R.h);else{bctx.fillStyle="#fff";bctx.fillRect(0,0,R.w,R.h)}
   for(const o of objs)drawObject(bctx,o);
 }
 setInterval(()=>{if([...images.values()].some(img=>img.src.startsWith("data:image/gif")))redraw()},33);
@@ -109,9 +117,132 @@ function sendDisplayAlive(force){
 document.addEventListener("visibilitychange",()=>sendDisplayAlive(true));
 addEventListener("pagehide",()=>{try{if(ws&&ws.readyState===1)ws.send(JSON.stringify({t:"displayGone"}))}catch(e){}});
 
+/* ---------- 資料を自前で描いて解像度を上げる ----------
+   主は pdf-present.html 。こちらは「どのPDFの何ページを」「どの大きさの枠に」描くかを
+   一切自分で判断しない。守る約束は2つ。
+
+   1. 枠は必ず state の stageW/stageH（＝ R.w × R.h）。PDFの縦横比から決め直さない。
+   2. 中身はプレゼン画面と同じ手順の再現。枠全体を白で塗り、ページを「幅を枠に合わせた倍率」で
+      左上に置く（pdf-present.html の paintBackground() と同じ）。
+
+   この2つを守れば、0〜1で届く注釈の座標は両画面で必ず同じ位置を指す。
+   その上で、描いた絵をプレゼン画面から届いた背景PNG（＝正解の絵）と照合し、一致した時だけ採用する。
+   ページ違い・回転違い・余白違いなど原因が何であっても、ずれた絵を受講者に出すことはない。 */
+const VERIFY_W=64, VERIFY_H=36, VERIFY_TOLERANCE=14, RENDER_CACHE_MAX=2;
+
+const deckItem=n=>(board==="pdf"?deckOrder[n-1]||null:null);
+const sameItem=(a,b)=>!!a&&!!b&&a.sourceId===b.sourceId&&a.sourcePage===b.sourcePage;
+/* 受講者画面の実ピクセルに合わせた拡大率。0.25刻みにして、わずかなリサイズで描き直さない。 */
+const renderScale=()=>Math.min(4,Math.max(1,Math.ceil(Math.max(1,Math.round((surface.clientWidth||R.w)*devicePixelRatio))/R.w*4)/4));
+/* 枠の寸法も鍵に入れる。枠が変わった絵を使い回すと縦横比がずれる。 */
+const renderKey=(item,k)=>item.sourceId+"#"+item.sourcePage+"@"+Math.round(R.w)+"x"+Math.round(R.h)+"@"+k;
+
+function cacheRender(key,canvas){
+  renderCache.set(key,canvas);
+  for(const old of [...renderCache.keys()]){
+    if(renderCache.size<=RENDER_CACHE_MAX)break;
+    if(old===key||old===nativeKey)continue;
+    renderCache.delete(old);
+  }
+}
+
+async function renderStageBackground(item,k){
+  const doc=pdfDocs.get(item.sourceId); if(!doc)return null;
+  try{
+    const pdfPage=await doc.getPage(item.sourcePage);
+    const cv=document.createElement("canvas");
+    cv.width=Math.max(1,Math.round(R.w*k)); cv.height=Math.max(1,Math.round(R.h*k));
+    const ctx=cv.getContext("2d");
+    ctx.fillStyle="#fff"; ctx.fillRect(0,0,cv.width,cv.height);      // 枠全体を白で塗ってから
+    const natural=pdfPage.getViewport({scale:1});
+    await pdfPage.render({canvasContext:ctx,viewport:pdfPage.getViewport({scale:cv.width/natural.width})}).promise;
+    return cv;                                                        // 幅基準の倍率で左上に置く
+  }catch(e){ return null }
+}
+
+function thumbOf(src){
+  const c=document.createElement("canvas"); c.width=VERIFY_W; c.height=VERIFY_H;
+  const x=c.getContext("2d",{willReadFrequently:true});
+  x.fillStyle="#fff"; x.fillRect(0,0,VERIFY_W,VERIFY_H);
+  x.drawImage(src,0,0,VERIFY_W,VERIFY_H);
+  return x.getImageData(0,0,VERIFY_W,VERIFY_H).data;
+}
+/* true=一致, false=不一致, null=まだ判定できない（そのページの基準PNGが未着） */
+function matchesReference(canvas){
+  if(!bg||bgBoard!=="pdf"||bgPage!==page)return null;
+  const a=thumbOf(canvas), b=thumbOf(bg); let sum=0;
+  for(let i=0;i<a.length;i+=4){
+    const la=(a[i]*299+a[i+1]*587+a[i+2]*114)/1000, lb=(b[i]*299+b[i+1]*587+b[i+2]*114)/1000;
+    sum+=Math.abs(la-lb);
+  }
+  return sum/(VERIFY_W*VERIFY_H)<=VERIFY_TOLERANCE;
+}
+
+function dropNative(){ if(!nativeBg&&!nativeKey)return; nativeBg=null; nativeKey=""; redraw(); }
+function showQuality(text){ status.textContent="接続済み "+BUILD+(text?" · "+text:""); }
+
+async function updateNativeBackground(){
+  if(!HAS_PDFJS||!stageKnown)return;                  // 枠の寸法を主から受け取るまでは描かない
+  const item=deckItem(page);
+  if(!item){ dropNative(); showQuality(""); return }   // 白板・黒板・資料未着はPNGのまま
+  const k=renderScale(), key=renderKey(item,k);
+  if(verdicts.get(key)===false){ dropNative(); return }   // 照合に落ちた絵は二度と使わない
+  if(nativeKey===key)return;
+  let canvas=renderCache.get(key);
+  if(!canvas){
+    if(nativeBusy)return;
+    if(!pdfDocs.has(item.sourceId)){ requestResync(); return }
+    nativeBusy=true; canvas=await renderStageBackground(item,k); nativeBusy=false;
+    if(!canvas)return;
+    cacheRender(key,canvas);
+    if(!sameItem(deckItem(page),item))return updateNativeBackground();   // 描いている間にページが変わった
+  }
+  const verdict=verdicts.has(key)?verdicts.get(key):matchesReference(canvas);
+  if(verdict===null)return;                           // 基準PNGの到着待ち。届いたらまた呼ばれる
+  verdicts.set(key,verdict);
+  if(!verdict){ dropNative(); showQuality("標準画質"); return }
+  nativeBg=canvas; nativeKey=key; redraw(); showQuality("高精細"); prefetchNext(k);
+}
+
+/* 次のページを先に描いておく。採用は必ず基準PNGとの照合を通ってから。 */
+async function prefetchNext(k){
+  const next=deckItem(page+1); if(!next||nativeBusy)return;
+  const key=renderKey(next,k); if(renderCache.has(key))return;
+  nativeBusy=true; const cv=await renderStageBackground(next,k); nativeBusy=false;
+  if(cv)cacheRender(key,cv);
+}
+
+/* 資料が届いていない／途中で切れた時に、持っている分を申告して送り直してもらう。 */
+function requestResync(){
+  const now=Date.now(); if(now-lastResyncAt<8000)return; lastResyncAt=now;
+  if(ws&&ws.readyState===1)ws.send(JSON.stringify({t:"displaySync",have:[...pdfDocs.keys()]}));
+}
+
+function receivePdfChunk(m){
+  if(!HAS_PDFJS||pdfDocs.has(m.id))return;
+  const rec=pdfParts.get(m.id)||{parts:[],total:m.total,done:0};
+  if(rec.parts[m.seq]==null){ rec.parts[m.seq]=m.chunk; rec.done++ }
+  rec.total=m.total; pdfParts.set(m.id,rec);
+  if(rec.done<rec.total)return;
+  const binary=atob(rec.parts.join("")), bytes=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  pdfParts.delete(m.id);
+  pdfjsLib.getDocument({data:bytes,standardFontDataUrl:"https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/"}).promise
+    .then(doc=>{pdfDocs.set(m.id,doc);updateNativeBackground()}).catch(()=>{});
+}
+
+function receiveDeck(m){
+  deckOrder=m.order||[];
+  const keep=new Set(m.sources||[]);
+  for(const id of [...pdfDocs.keys()])if(!keep.has(id))pdfDocs.delete(id);
+  for(const id of [...pdfParts.keys()])if(!keep.has(id))pdfParts.delete(id);
+  renderCache.clear(); verdicts.clear(); dropNative();      // 割当が変わったら描き直しから
+  updateNativeBackground();
+}
+
 function connect(){
   ws=new WebSocket(`ws://${location.host}`);
-  ws.onopen=()=>{status.textContent=`接続済み ${BUILD}`;status.classList.add("ok");ws.send(JSON.stringify({t:"hello",role:"display"}));ws.send(JSON.stringify({t:"sync"}));sendDisplayAlive(true)};
+  ws.onopen=()=>{status.textContent=`接続済み ${BUILD}`;status.classList.add("ok");ws.send(JSON.stringify({t:"hello",role:"display"}));ws.send(JSON.stringify({t:"sync"}));ws.send(JSON.stringify({t:"displaySync",have:[...pdfDocs.keys()]}));sendDisplayAlive(true)};
   ws.onclose=()=>{status.textContent="再接続中…";status.classList.remove("ok");clearTimeout(retry);retry=setTimeout(connect,1500)};
   ws.onerror=()=>{};
   ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}onMessage(m)};
@@ -120,8 +251,10 @@ function onMessage(m){
   /* プレゼン画面が後から開かれた／再読み込みされた場合、こちらが隠れていると生存信号が
      止まっているため相手はdisplayの存在に気づけない。状態が届いたら必ず名乗り直す。 */
   if(m.t==="state")sendDisplayAlive();
-  if(m.t==="state"){const nextKey=`${m.board||"pdf"}:${m.page||1}`;if(viewKey&&nextKey!==viewKey)laserTrails.clear();viewKey=nextKey;document.title=m.hasPdf&&m.pdfName?m.pdfName:(m.board==="wb"?"Whiteboard":"PDF Presenter Display");mode=m.mode||mode;sendMode=!!m.sendMode;pointerHold=!!m.pointerHold;pointerWidth=m.width||pointerWidth;if(m.stageW&&m.stageH&&(R.w!==m.stageW||R.h!==m.stageH)){R.w=m.stageW;R.h=m.stageH;R.aspect=R.w/R.h;layout()}objs=m.objs||[];redraw();if(replayShowing){liveObject=null;replayShowing=false;replayApproach=null;cursors.delete("replay")}drawLive()}
-  else if(m.t==="bg"){const img=new Image();img.onload=()=>{bg=img;R.w=m.w||R.w;R.h=m.h||R.h;R.aspect=R.w/R.h;layout()};img.src=m.dataURL}
+  if(m.t==="state"){const nextKey=`${m.board||"pdf"}:${m.page||1}`;if(viewKey&&nextKey!==viewKey)laserTrails.clear();viewKey=nextKey;document.title=m.hasPdf&&m.pdfName?m.pdfName:(m.board==="wb"?"Whiteboard":"PDF Presenter Display");board=m.board||"pdf";page=m.page||1;stageKnown=stageKnown||!!(m.stageW&&m.stageH);mode=m.mode||mode;sendMode=!!m.sendMode;pointerHold=!!m.pointerHold;pointerWidth=m.width||pointerWidth;if(m.stageW&&m.stageH&&(R.w!==m.stageW||R.h!==m.stageH)){R.w=m.stageW;R.h=m.stageH;R.aspect=R.w/R.h;layout()}objs=m.objs||[];redraw();updateNativeBackground();if(replayShowing){liveObject=null;replayShowing=false;replayApproach=null;cursors.delete("replay")}drawLive()}
+  else if(m.t==="bg"){const img=new Image();img.onload=()=>{bg=img;bgBoard=m.board||"pdf";bgPage=m.page||0;R.w=m.w||R.w;R.h=m.h||R.h;R.aspect=R.w/R.h;layout();updateNativeBackground()};img.src=m.dataURL}
+  else if(m.t==="deck")receiveDeck(m);
+  else if(m.t==="pdfSource")receivePdfChunk(m);
   else if(m.t==="img"&&m.audience==="public"){const img=new Image();if(/^data:image\/gif/i.test(m.dataURL)){img.alt="";document.getElementById("gifPlayers").appendChild(img)}img.onload=redraw;img.src=m.dataURL;images.set(m.id,img)}
   else if(m.t==="live"){replayShowing=false;if(m.kind==="free")liveObject={type:"free",pts:m.pts||[],color:m.color,width:m.width,w0:R.w};else liveObject={type:m.kind,a:m.a,b:m.b,color:m.color,width:m.width,w0:R.w};drawLive();clearTimeout(drawLive._t);drawLive._t=setTimeout(()=>{liveObject=null;drawLive()},500)}
   else if(m.t==="replayLive"){if(m.prepare){const latest=[...cursors.values()].sort((a,b)=>b.at-a.at)[0],to=m.start||{x:.5,y:.5},from=latest?{x:latest.x,y:latest.y}:to,color=latest?.color||"#ff2d2d";replayShowing=true;liveObject=null;laserTrails.clear();cursors.clear();replayApproach=m.hideOnly?null:{from,to,color,born:performance.now(),duration:m.duration||180}}else{replayShowing=true;replayApproach=null;liveObject=m.object||null;if(m.cursor)cursors.set("replay",{x:m.cursor.x,y:m.cursor.y,tool:"free",color:m.color||"#ff2d2d",at:performance.now()});else cursors.delete("replay")}drawLive()}
