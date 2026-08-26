@@ -36,7 +36,7 @@
 <script>
 (() => {
 "use strict";
-const BUILD="0826-c";
+const BUILD="0826-d";
 const surface=document.getElementById("surface"), base=document.getElementById("base"), live=document.getElementById("live"), cursor=document.getElementById("cursor");
 const bctx=base.getContext("2d"), lctx=live.getContext("2d"), cctx=cursor.getContext("2d"), status=document.getElementById("status");
 let R={w:1280,h:720,aspect:16/9}, bg=null, objs=[], images=new Map(), mode="draw", sendMode=false, pointerHold=false, pointerWidth=4, viewKey="";
@@ -156,7 +156,7 @@ function sendDisplayAlive(force){
   const now=performance.now();
   if(!force&&now-aliveSentAt<1000)return;
   aliveSentAt=now;
-  ws.send(JSON.stringify({t:"displayAlive",id:DID,visible:document.visibilityState==="visible"}));
+  ws.send(JSON.stringify({t:"displayAlive",id:DID,visible:document.visibilityState==="visible",build:BUILD}));
 }
 document.addEventListener("visibilitychange",()=>sendDisplayAlive(true));
 addEventListener("pagehide",()=>{try{if(ws&&ws.readyState===1)ws.send(JSON.stringify({t:"displayGone",id:DID}))}catch(e){}});

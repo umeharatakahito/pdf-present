@@ -390,7 +390,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0826-c";
+  const BUILD = "0826-d";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -984,6 +984,19 @@ function updateDisplayWarning() {
       ? "⚠ 受講者画面（display）が映っていません<small>別のタブに隠れている／最小化されています。クリックで消す</small>"
       : "⚠ 受講者画面（display）の状態を確認できません<small>displayのタブを再読み込みしてください（古い画面のままの可能性）。クリックで消す</small>";
   }
+  /* 版ずれの警告。displayが生きていても古いHTMLのままだと、新機能（ブラウザモード等）が
+     こちらでは映っているのに受講者には白いまま、という事故になる。displayAliveに
+     版数を載せてもらい、この画面と違えば再読み込みを促す。 */
+  if (!text && displayCount > 0 && !displayWarnMuted) {
+    const now = Date.now();
+    for (const a of displayAlives.values()) {
+      /* 版数を送ってこない＝displayAliveに版数が載る前の古い版。それも版ずれとして扱う */
+      if (now - a.at < 3000 && (a.build || "") !== BUILD) {
+        text = `⚠ 受講者画面（display）が古い版（${a.build || "不明"}）のままです<small>この画面は ${BUILD}。displayのタブを再読み込みしてください。クリックで消す</small>`;
+        break;
+      }
+    }
+  }
   if (text && text !== displayWarnText) el.innerHTML = text;
   displayWarnText = text;
   el.classList.toggle("show", !!text);
@@ -991,7 +1004,7 @@ function updateDisplayWarning() {
 function noteDisplayAlive(msg) {
   const visible = msg.visible !== false;
   if (visible && !displayIsShowing()) displayWarnMuted = false;   // 映り直したら次回また警告できる
-  displayAlives.set(msg.id || "display", { at: Date.now(), visible });
+  displayAlives.set(msg.id || "display", { at: Date.now(), visible, build: msg.build || "" });
   updateDisplayWarning();
 }
 setInterval(updateDisplayWarning, 1000);
