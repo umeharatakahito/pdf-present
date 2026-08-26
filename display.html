@@ -13,17 +13,23 @@
     padding:5px 10px;font:12px system-ui;opacity:.85;transition:opacity .3s}
   #status.ok{opacity:0}
   #gifPlayers{position:fixed;width:1px;height:1px;overflow:hidden;left:-2px;top:-2px;opacity:0;pointer-events:none}
+  /* プレゼン画面と同じ発表タイマー。位置・残り時間は {t:"timer"} で毎秒届く値をそのまま描く */
+  #timerBox{position:absolute;display:none;flex-direction:column;align-items:center;gap:4px;
+    pointer-events:none;z-index:5;background:#14141899;border-radius:12px;padding:8px 10px}
+  #timerBox.show{display:flex}
+  #timerBox canvas{position:static;inset:auto;width:auto;height:auto}   /* 全画面に伸ばす一般則から除外 */
+  #timerBox .digits{font:700 28px/1.1 system-ui;color:#fff;font-variant-numeric:tabular-nums;letter-spacing:.03em}
 </style>
 </head>
 <body>
-<div id="wrap"><div id="surface"><canvas id="base"></canvas><canvas id="live"></canvas><canvas id="cursor"></canvas></div></div>
+<div id="wrap"><div id="surface"><canvas id="base"></canvas><canvas id="live"></canvas><canvas id="cursor"></canvas><div id="timerBox"><canvas id="timerFace"></canvas><div class="digits" id="timerDigits">0:00</div></div></div></div>
 <div id="gifPlayers" aria-hidden="true"></div>
 <div id="status">接続中…</div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
 (() => {
 "use strict";
-const BUILD="0819-d";
+const BUILD="0824-a";
 const surface=document.getElementById("surface"), base=document.getElementById("base"), live=document.getElementById("live"), cursor=document.getElementById("cursor");
 const bctx=base.getContext("2d"), lctx=live.getContext("2d"), cctx=cursor.getContext("2d"), status=document.getElementById("status");
 let R={w:1280,h:720,aspect:16/9}, bg=null, objs=[], images=new Map(), mode="draw", sendMode=false, pointerHold=false, pointerWidth=4, viewKey="";
@@ -241,6 +247,46 @@ function receiveDeck(m){
   updateNativeBackground();
 }
 
+/* ---------- 発表タイマー ----------
+   状態の持ち主はプレゼン画面。こちらは毎秒届く {t:"timer"} の値を描くだけで、
+   動作中は受信からの経過時間ぶんだけ手元で進めて表示を滑らかにする。
+   描画の見た目（paintTimerFace）は pdf-present.html と同じもの。 */
+const timerBox=document.getElementById("timerBox"), timerFace=document.getElementById("timerFace"), timerDigits=document.getElementById("timerDigits");
+let timerState=null, timerRecvAt=0;
+function timerColor(remain,duration){const f=duration>0?remain/duration:0;return remain<=0||f<=.1?"#ef4444":f<=.25?"#f59e0b":"#22c55e"}
+function fmtTimer(sec){const v=sec<0?Math.floor(-sec):Math.ceil(sec);return (sec<0?"+":"")+Math.floor(v/60)+":"+String(v%60).padStart(2,"0")}
+function paintTimerFace(ctx,w,remain,duration){
+  const c=w/2,r=w/2-5;
+  ctx.clearRect(0,0,w,w);
+  ctx.beginPath();ctx.arc(c,c,r,0,Math.PI*2);ctx.fillStyle="#f8fafc";ctx.fill();ctx.lineWidth=2;ctx.strokeStyle="#94a3b8";ctx.stroke();
+  const frac=Math.max(0,Math.min(1,duration>0?remain/duration:0)),col=timerColor(remain,duration);
+  if(frac>0){ctx.beginPath();ctx.moveTo(c,c);ctx.arc(c,c,r*.92,-Math.PI/2,-Math.PI/2+Math.PI*2*frac,false);ctx.closePath();ctx.globalAlpha=.85;ctx.fillStyle=col;ctx.fill();ctx.globalAlpha=1}
+  if(remain<=0&&Math.floor(Date.now()/500)%2===0){ctx.beginPath();ctx.arc(c,c,r,0,Math.PI*2);ctx.lineWidth=6;ctx.strokeStyle="#ef4444";ctx.stroke()}
+  for(let i=0;i<12;i++){const a=i*Math.PI/6-Math.PI/2,q=i%3===0;
+    ctx.beginPath();ctx.moveTo(c+Math.cos(a)*r*(q?.78:.85),c+Math.sin(a)*r*(q?.78:.85));ctx.lineTo(c+Math.cos(a)*r*.95,c+Math.sin(a)*r*.95);
+    ctx.lineWidth=q?3:1.5;ctx.strokeStyle="#475569";ctx.stroke()}
+  const a=-Math.PI/2+Math.PI*2*frac;
+  ctx.beginPath();ctx.moveTo(c,c);ctx.lineTo(c+Math.cos(a)*r*.9,c+Math.sin(a)*r*.9);ctx.lineWidth=3;ctx.lineCap="round";ctx.strokeStyle="#0f172a";ctx.stroke();
+  ctx.beginPath();ctx.arc(c,c,5,0,Math.PI*2);ctx.fillStyle="#0f172a";ctx.fill();
+}
+function renderTimer(){
+  if(!timerState||!timerState.show){timerBox.classList.remove("show");return}
+  timerBox.classList.add("show");
+  const remain=timerState.running?timerState.remain-(performance.now()-timerRecvAt)/1000:timerState.remain;
+  const sw=surface.clientWidth||1,sh=surface.clientHeight||1;
+  const size=Math.max(100,Math.min(300,sw*.14)),dpr=devicePixelRatio||1;
+  if(timerFace.width!==Math.round(size*dpr)){timerFace.width=Math.round(size*dpr);timerFace.height=Math.round(size*dpr);timerFace.style.width=size+"px";timerFace.style.height=size+"px"}
+  timerDigits.style.fontSize=Math.round(size*.19)+"px";
+  const ctx=timerFace.getContext("2d");ctx.setTransform(dpr,0,0,dpr,0,0);
+  paintTimerFace(ctx,size,remain,timerState.duration);
+  timerDigits.style.color=remain<=0||(timerState.duration>0&&remain/timerState.duration<=.1)?"#f87171":"#fff";
+  timerDigits.textContent=fmtTimer(remain);
+  const bw=timerBox.offsetWidth,bh=timerBox.offsetHeight;
+  timerBox.style.left=Math.max(4,Math.min(sw-bw-4,(timerState.x||.86)*sw-bw/2))+"px";
+  timerBox.style.top=Math.max(4,Math.min(sh-bh-4,(timerState.y||.78)*sh-bh/2))+"px";
+}
+setInterval(renderTimer,200);
+
 function connect(){
   ws=new WebSocket(`ws://${location.host}`);
   ws.onopen=()=>{status.textContent=`接続済み ${BUILD}`;status.classList.add("ok");ws.send(JSON.stringify({t:"hello",role:"display"}));ws.send(JSON.stringify({t:"sync"}));ws.send(JSON.stringify({t:"displaySync",have:[...pdfDocs.keys()]}));sendDisplayAlive(true)};
@@ -254,6 +300,7 @@ function onMessage(m){
   if(m.t==="state")sendDisplayAlive();
   if(m.t==="state"){const nextKey=`${m.board||"pdf"}:${m.page||1}`;if(viewKey&&nextKey!==viewKey)laserTrails.clear();viewKey=nextKey;document.title=m.hasPdf&&m.pdfName?m.pdfName:(m.board==="wb"?"Whiteboard":"PDF Presenter Display");board=m.board||"pdf";page=m.page||1;stageKnown=stageKnown||!!(m.stageW&&m.stageH);mode=m.mode||mode;sendMode=!!m.sendMode;pointerHold=!!m.pointerHold;pointerWidth=m.width||pointerWidth;if(m.stageW&&m.stageH&&(R.w!==m.stageW||R.h!==m.stageH)){R.w=m.stageW;R.h=m.stageH;R.aspect=R.w/R.h;layout()}objs=m.objs||[];redraw();updateNativeBackground();if(replayShowing){liveObject=null;replayShowing=false;replayApproach=null;cursors.delete("replay")}drawLive()}
   else if(m.t==="bg"){const img=new Image();img.onload=()=>{bg=img;bgBoard=m.board||"pdf";bgPage=m.page||0;R.w=m.w||R.w;R.h=m.h||R.h;R.aspect=R.w/R.h;layout();updateNativeBackground()};img.src=m.dataURL}
+  else if(m.t==="timer"){timerState=m;timerRecvAt=performance.now();renderTimer()}
   else if(m.t==="deck")receiveDeck(m);
   else if(m.t==="pdfSource")receivePdfChunk(m);
   else if(m.t==="img"&&m.audience==="public"){const img=new Image();if(/^data:image\/gif/i.test(m.dataURL)){img.alt="";document.getElementById("gifPlayers").appendChild(img)}img.onload=redraw;img.src=m.dataURL;images.set(m.id,img)}

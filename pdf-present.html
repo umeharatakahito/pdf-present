@@ -39,13 +39,20 @@
 
   /* ---- ツールバー ---- */
   #bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
-    background: var(--ui-bg); border-radius: 10px; padding: 7px 12px; display: flex; flex-direction: column; gap: 6px;
+    background: var(--ui-bg); border-radius: 10px; padding: 7px 12px; display: flex; gap: 12px;
     align-items: center; font-size: 12px; z-index: 40; user-select: none;
     backdrop-filter: blur(6px); white-space: nowrap;
     /* 内容の自然な幅まで広げ、画面に入らない時だけ折り返す。既定の shrink-to-fit だと
        親要素の幅で早々に折り返してしまい、スライドの高さを無駄に削ってしまう。 */
     width: max-content; max-width: calc(100vw - 40px); }
+  #barRows { display: flex; flex-direction: column; gap: 6px; align-items: center; min-width: 0; }
   #bar .barRow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
+  /* ボタン群の右に置く「次のスライド」の下見。クリックでそのままページ送りできる */
+  #nextPeek { flex-shrink: 0; cursor: pointer; display: flex; flex-direction: column;
+    align-items: center; gap: 3px; }
+  #nextPeek canvas { display: block; width: 104px; border-radius: 4px; border: 1px solid #555; background: #fff; }
+  #nextPeek:hover canvas { border-color: #2b6cb0; }
+  #nextPeekLabel { font-size: 10px; color: #9a9aa4; line-height: 1; }
   #bar.hidden { display: none; }
   #bar button { background: #333; color: #eee; border: 0; border-radius: 6px; padding: 5px 9px;
     cursor: pointer; font-size: 12px; }
@@ -104,6 +111,21 @@
   #displayWarn small { color: #ffd9d9; font-size: 11px; }
 
   #gifPlayers { position: fixed; width: 1px; height: 1px; overflow: hidden; left: -2px; top: -2px; opacity: 0; pointer-events: none; }
+
+  /* ---- 発表タイマー（受講者画面にも同じものが映る） ---- */
+  #timerPop { position: fixed; z-index: 46; display: none; flex-direction: column; align-items: center;
+    gap: 6px; background: var(--ui-bg); border-radius: 12px; padding: 10px 12px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.5); user-select: none; touch-action: none; }
+  #timerPop.show { display: flex; }
+  #timerFace { cursor: grab; }
+  #timerFace:active { cursor: grabbing; }
+  #timerDigits { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums;
+    line-height: 1.1; letter-spacing: .03em; cursor: grab; }
+  .timerRow { display: flex; gap: 5px; }
+  .timerRow button { background: #333; color: #eee; border: 0; border-radius: 6px;
+    padding: 4px 8px; font-size: 12px; cursor: pointer; }
+  .timerRow button:hover { background: #444; }
+  .timerRow button.on { background: #2b6cb0; }
 
   /* 同じサーバーに2つ以上のプレゼン画面が繋がると、互いの状態を上書きし合って
      iPad側の表示が壊れる。待機状態にした画面にはこの帯を出して気づけるようにする */
@@ -164,6 +186,7 @@
 </div>
 
 <div id="bar" class="hidden">
+  <div id="barRows">
   <div class="barRow">
   <button id="prev" data-tip="前のページ  ·  ← / PgUp / ホイール↑">◀</button>
   <span id="pageInfo" data-tip="先頭 Home / 末尾 End  ·  ホイールでページ送り">– / –</span>
@@ -199,6 +222,7 @@
    <button id="btnCopy" data-tip="編集モード：選択したオブジェクトをコピー　Ctrl+C">コピー</button>
   <button id="btnPaste" data-tip="編集モード：コピーしたオブジェクトを貼り付け　Ctrl+V">貼付</button>
   <button id="btnImage" data-tip="画像／GIFファイルを貼り付け">画像/GIF</button>
+  <button id="btnTimer" data-tip="発表タイマーを表示（受講者画面にも同じものが映ります）">⏱ タイマー</button>
   <button id="btnSave" data-tip="この画面をPNG保存  ·  Ctrl+S">PNG</button>
   <button id="btnSaveAll" data-tip="全ページを1つのPDFにまとめて保存（未送出の下書きも本来の色で入ります）">一括PDF</button>
   <button id="btnDraftSave" data-tip="PDF・下書き・iPad専用メモを1ファイルに保存">セット保存</button>
@@ -213,6 +237,29 @@
   <span id="remoteDot" data-tip="iPad未接続（server.jsを起動してください）"></span>
   <button id="btnHelp" data-tip="ショートカット一覧  ·  F1 / ?">?</button>
   <span id="buildTag" data-tip="この画面の版数。古い画面を掴んでいないかの確認用">-</span>
+  </div>
+  </div>
+  <div id="nextPeek" data-tip="次のスライド（クリックで送り／左右ドラッグ・ホイールで大きさ変更）">
+    <canvas id="nextPeekCanvas" width="208" height="117"></canvas>
+    <span id="nextPeekLabel">次</span>
+  </div>
+</div>
+
+<div id="timerPop">
+  <canvas id="timerFace" width="300" height="300" style="width:150px;height:150px"></canvas>
+  <div id="timerDigits">5:00</div>
+  <div class="timerRow">
+    <button data-timermin="1">1分</button>
+    <button data-timermin="3">3分</button>
+    <button data-timermin="5">5分</button>
+    <button data-timermin="10">10分</button>
+    <button id="timerMinus" data-tip="1分減らす（動作中も使えます）">−1分</button>
+    <button id="timerPlus" data-tip="1分増やす（動作中も使えます）">＋1分</button>
+  </div>
+  <div class="timerRow">
+    <button id="timerStart">▶ 開始</button>
+    <button id="timerReset">リセット</button>
+    <button id="timerClose" data-tip="タイマーを閉じる（受講者画面からも消えます）">×閉じる</button>
   </div>
 </div>
 
@@ -300,7 +347,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0819-d";
+  const BUILD = "0825-b";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -696,6 +743,7 @@ function connectWS() {
     ws.send(JSON.stringify({ t: "hello", role: "studio" }));
     remoteConnected = true; lastDeckSignature = ""; updateUI(); broadcastBG(); broadcastState();
     broadcastMods(true);                 // 再接続時に解除状態を含め必ず同期する
+    broadcastTimer();                    // タイマーを出したまま再接続しても消えないように
   };
   ws.onclose = () => { remoteConnected = false; lastMods = ""; updateUI(); scheduleWSRetry(); };
   ws.onerror = () => {};
@@ -1012,7 +1060,7 @@ function handleRemoteMessage(msg) {
      iPadから明示的に要求してもらう */
   if (msg.t === "sync") {
     sentImages = new Set();            // 新しく繋がった端末には画像を送り直す
-    broadcastBG(); broadcastState();
+    broadcastBG(); broadcastState(); broadcastTimer();
     sendImagesFor(objs().filter(o => !o.shadow), "public");
     sendImagesFor([...objs().filter(o => o.shadow), ...draftObjs(), ...memoObjs()], "operator");
     return;
@@ -2531,6 +2579,7 @@ async function processReplayQueue() {
 }
 
 addEventListener("paste", e => {
+  lastPasteEventAt = Date.now();
   if (passive) return;
   const typing = textbox.style.display === "block";
   const items = [...(e.clipboardData?.items || [])];
@@ -2549,13 +2598,46 @@ addEventListener("paste", e => {
   const text = e.clipboardData?.getData("text/plain");
   if (text && text.trim()) {
     e.preventDefault();
-    // テキストは必ずテキストモードで貼る
-    commitText();
-    setLaserMode(false);
-    setTextMode(true);
-    openText(S.mousePos || { x: S.w * 0.15, y: S.h * 0.2 }, text.replace(/\r\n?/g, "\n"));
+    pasteTextAsTextbox(text);
   }
 });
+
+function pasteTextAsTextbox(text) {
+  // テキストは必ずテキストモードで貼る
+  commitText();
+  setLaserMode(false);
+  setTextMode(true);
+  openText(S.mousePos || { x: S.w * 0.15, y: S.h * 0.2 }, text.replace(/\r\n?/g, "\n"));
+}
+
+/* Ctrl+Vのpasteイベントがブラウザーの更新や設定で届かなくなる環境があるため、
+   キー入力から少し待ってもpasteが来なければ Async Clipboard API で直接読む。
+   通常経路が生きていれば二重貼付けになるので、必ずpasteイベントの到着を先に確認する。 */
+let lastPasteEventAt = 0, pasteFallbackBusy = false;
+async function pasteFromClipboardFallback() {
+  if (pasteFallbackBusy || passive || !navigator.clipboard?.read) return;
+  pasteFallbackBusy = true;
+  try {
+    const started = Date.now();
+    await new Promise(r => setTimeout(r, 150));
+    if (lastPasteEventAt >= started - 50) return;   // pasteイベントが処理済み
+    const items = await navigator.clipboard.read();
+    for (const item of items) {
+      const type = item.types.find(t => t.startsWith("image/"));
+      if (!type) continue;
+      const blob = await item.getType(type);
+      const reader = new FileReader();
+      reader.onload = () => pasteImage(reader.result);
+      reader.readAsDataURL(blob);
+      return;
+    }
+    if (textbox.style.display === "block") return;
+    const text = await navigator.clipboard.readText().catch(() => "");
+    if (text && text.trim()) pasteTextAsTextbox(text);
+  } catch (_) {
+    // 権限拒否や未対応ブラウザーは黙って諦める（pasteイベントが生きていれば既に貼れている）
+  } finally { pasteFallbackBusy = false; }
+}
 
 function measureText(lines, size) {
   ictx.save(); ictx.font = FONT(size);
@@ -3176,6 +3258,112 @@ async function deleteSorterPage() {
   scheduleRecoverySave(); renderSorter(); await render(); broadcastState();
 }
 
+/* ---------- 次スライドの下見（ツールバー右端の小さなプレビュー） ----------
+   話しながら「次に何が来るか」を思い出すための物。PDFの再描画は重いので、
+   次ページの中身（ページの入れ替えや書込み数）が変わった時だけ描き直す。 */
+const peekBox = $("nextPeek"), peekCanvas = $("nextPeekCanvas"), peekLabel = $("nextPeekLabel");
+let peekDrawnKey = null, peekSeq = 0;
+
+/* 下見の表示幅。左右ドラッグかホイールで変えられ、次回起動時も覚えている */
+let peekW = Math.min(320, Math.max(60, +localStorage.getItem("nextPeekW") || 104));
+peekCanvas.style.width = peekW + "px";
+function setPeekW(w, { final = false } = {}) {
+  peekW = Math.min(320, Math.max(60, Math.round(w)));
+  peekCanvas.style.width = peekW + "px";
+  if (final) {
+    localStorage.setItem("nextPeekW", String(peekW));
+    peekDrawnKey = null;               // 新しい大きさに合わせた解像度で描き直す
+    renderNextPeek();
+    render();                          // バーの高さが変わった分だけスライドの大きさを取り直す
+  }
+}
+let peekDrag = null, peekSuppressClick = false;
+peekBox.onclick = () => {
+  if (peekSuppressClick) { peekSuppressClick = false; return; }   // ドラッグ後のclickは無視
+  goPage(curPage() + 1);
+};
+peekBox.addEventListener("pointerdown", e => {
+  if (e.button !== 0) return;
+  peekDrag = { x: e.clientX, w: peekW, moved: false };
+  peekBox.setPointerCapture(e.pointerId);
+});
+peekBox.addEventListener("pointermove", e => {
+  if (!peekDrag) return;
+  const dx = e.clientX - peekDrag.x;
+  if (!peekDrag.moved && Math.abs(dx) < 5) return;   // 数px以内はクリック扱いのまま
+  peekDrag.moved = true;
+  setPeekW(peekDrag.w + dx);
+});
+peekBox.addEventListener("pointerup", () => {
+  if (!peekDrag) return;
+  if (peekDrag.moved) { peekSuppressClick = true; setPeekW(peekW, { final: true }); }
+  peekDrag = null;
+});
+peekBox.addEventListener("wheel", e => {
+  e.preventDefault();
+  setPeekW(peekW + (e.deltaY < 0 ? 12 : -12), { final: true });
+}, { passive: false });
+
+function nextPeekKey(next, total) {
+  if (next > total) return `${S.mode}:end`;
+  const layer = S.mode === "pdf" ? `pdf:${S.pdfOrder[next - 1]?.id || next}` : `${S.mode}:${next}`;
+  const inkCount = (S.layers[layer] || []).length + (S.draftLayers[layer] || []).length + (S.memoLayers[layer] || []).length;
+  return `${layer}#${inkCount}`;
+}
+
+/* 書込みは 0〜1 の正規化座標を S.w / S.h 倍して描く決まりなので、
+   その比率だけ ctx を縮めれば本番と同じ描画関数をそのまま流用できる（白板サムネイルと同じ手口） */
+function peekOverlayInk(canvas, key) {
+  const ctx = canvas.getContext("2d");
+  ctx.save();
+  ctx.scale(canvas.width / (S.w || 1280), canvas.height / (S.h || 720));
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  paintLayerInk(ctx, key);
+  ctx.restore();
+}
+
+async function renderNextPeek() {
+  if (S.mode === "pdf" && !S.doc) { peekBox.style.display = "none"; peekDrawnKey = null; return; }
+  peekBox.style.display = "";
+  const total = curTotal(), next = curPage() + 1;
+  const key = nextPeekKey(next, total);
+  if (key === peekDrawnKey) return;
+  const seq = ++peekSeq;
+  const W = Math.round(peekW * 2);            // 表示幅の倍で描いて文字のつぶれを抑える
+  const off = document.createElement("canvas");
+  if (next > total) {
+    off.width = W; off.height = Math.round(W * 9 / 16);
+    const ctx = off.getContext("2d");
+    ctx.fillStyle = "#26262c"; ctx.fillRect(0, 0, off.width, off.height);
+    ctx.fillStyle = "#8a8a94"; ctx.font = "22px sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(S.mode === "pdf" ? "最終ページ" : "▶で新規ページ", off.width / 2, off.height / 2);
+  } else if (S.mode === "pdf") {
+    const item = S.pdfOrder[next - 1];
+    const src = S.pdfSources.find(s => s.id === item.sourceId);
+    if (!src?.doc) return;
+    try {
+      const page = await src.doc.getPage(item.sourcePage);
+      const vp = page.getViewport({ scale: W / page.getViewport({ scale: 1 }).width });
+      off.width = W; off.height = Math.ceil(vp.height);
+      await page.render({ canvasContext: off.getContext("2d"), viewport: vp }).promise;
+    } catch (_) { return; }                   // 下見の失敗は本体表示に影響させない
+    peekOverlayInk(off, `pdf:${item.id}`);
+  } else {
+    const baseW = S.w || 1280, baseH = S.h || 720;
+    off.width = W; off.height = Math.round(W * baseH / baseW);
+    const ctx = off.getContext("2d");
+    ctx.fillStyle = S.mode === "bb" ? "#101014" : "#fff";
+    ctx.fillRect(0, 0, off.width, off.height);
+    peekOverlayInk(off, `${S.mode}:${next}`);
+  }
+  if (seq !== peekSeq) return;                // 描いている間に別のページへ移っていたら捨てる
+  peekCanvas.width = off.width; peekCanvas.height = off.height;
+  peekCanvas.getContext("2d").drawImage(off, 0, 0);
+  peekLabel.textContent = next > total ? "次: なし" : `次: ${next} / ${total}`;
+  peekDrawnKey = key;
+}
+
 /* ---------- UI ---------- */
 const COLOR_TIPS = [["赤","R"],["緑","G"],["青","B"],["黄","Y"],["桃","P"],["黒","X"]];
 const swWrap = $("swatches");
@@ -3210,6 +3398,7 @@ function updateUI() {
   }
   $("remoteDot").classList.toggle("on", remoteConnected);
   $("remoteDot").dataset.tip = remoteConnected ? "iPad接続中" : "iPad未接続（server.jsを起動してください）";
+  renderNextPeek();               // 非同期。中身が変わっていなければすぐ戻る
   broadcastState();
 }
 
@@ -3317,6 +3506,164 @@ $("btnHelp").onclick = () => $("help").classList.add("show");
 $("help").onclick = () => $("help").classList.remove("show");
 $("btnTakeOver").onclick = takeOver;
 
+/* ---------- 発表タイマー ----------
+   台所のタイマーのように「残り時間の扇形」が縮んでいくアナログ表示＋デジタル表示。
+   状態はこの画面が唯一の持ち主で、受講者画面(display.html)へは {t:"timer"} で毎秒配る。
+   受け側は届いた値を描くだけなので、途中から開いたdisplayにも1秒以内に同じ表示が出る。 */
+const TIMER = { show: false, running: false, duration: 300, remain: 300, endAt: 0, x: .86, y: .78 };
+const timerPop = $("timerPop"), timerFace = $("timerFace"), timerDigits = $("timerDigits");
+
+const timerRemainNow = () => TIMER.running ? (TIMER.endAt - Date.now()) / 1000 : TIMER.remain;
+function timerColor(remain, duration) {
+  const f = duration > 0 ? remain / duration : 0;
+  return remain <= 0 || f <= .1 ? "#ef4444" : f <= .25 ? "#f59e0b" : "#22c55e";
+}
+function fmtTimer(sec) {
+  const v = sec < 0 ? Math.floor(-sec) : Math.ceil(sec);
+  return (sec < 0 ? "+" : "") + Math.floor(v / 60) + ":" + String(v % 60).padStart(2, "0");
+}
+/* アナログ文字盤。残り時間を扇形の面積で見せる（半分過ぎたら半円になる）。
+   0を切ったら超過が一目で判るよう縁を赤く点滅させる。display.html にも同じ関数がある。 */
+function paintTimerFace(ctx, w, remain, duration) {
+  const c = w / 2, r = w / 2 - 5;
+  ctx.clearRect(0, 0, w, w);
+  ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2);
+  ctx.fillStyle = "#f8fafc"; ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = "#94a3b8"; ctx.stroke();
+  const frac = Math.max(0, Math.min(1, duration > 0 ? remain / duration : 0));
+  const col = timerColor(remain, duration);
+  if (frac > 0) {
+    ctx.beginPath(); ctx.moveTo(c, c);
+    ctx.arc(c, c, r * .92, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac, false);
+    ctx.closePath(); ctx.globalAlpha = .85; ctx.fillStyle = col; ctx.fill(); ctx.globalAlpha = 1;
+  }
+  if (remain <= 0 && Math.floor(Date.now() / 500) % 2 === 0) {
+    ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2);
+    ctx.lineWidth = 6; ctx.strokeStyle = "#ef4444"; ctx.stroke();
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = i * Math.PI / 6 - Math.PI / 2, q = i % 3 === 0;
+    ctx.beginPath();
+    ctx.moveTo(c + Math.cos(a) * r * (q ? .78 : .85), c + Math.sin(a) * r * (q ? .78 : .85));
+    ctx.lineTo(c + Math.cos(a) * r * .95, c + Math.sin(a) * r * .95);
+    ctx.lineWidth = q ? 3 : 1.5; ctx.strokeStyle = "#475569"; ctx.stroke();
+  }
+  const a = -Math.PI / 2 + Math.PI * 2 * frac;
+  ctx.beginPath(); ctx.moveTo(c, c); ctx.lineTo(c + Math.cos(a) * r * .9, c + Math.sin(a) * r * .9);
+  ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.strokeStyle = "#0f172a"; ctx.stroke();
+  ctx.beginPath(); ctx.arc(c, c, 5, 0, Math.PI * 2); ctx.fillStyle = "#0f172a"; ctx.fill();
+}
+
+function broadcastTimer() {
+  if (passive || !ws || ws.readyState !== 1) return;
+  ws.send(JSON.stringify({ t: "timer", show: TIMER.show, running: TIMER.running,
+    duration: TIMER.duration, remain: timerRemainNow(), x: TIMER.x, y: TIMER.y }));
+}
+
+/* 時間切れの合図（この画面だけ短く3回鳴らす。受講者側では鳴らさない） */
+function timerBeep() {
+  try {
+    const ac = timerBeep.ac ||= new (window.AudioContext || window.webkitAudioContext)();
+    const t0 = ac.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(ac.destination);
+      const t = t0 + i * .35;
+      g.gain.setValueAtTime(.0001, t);
+      g.gain.exponentialRampToValueAtTime(.4, t + .02);
+      g.gain.exponentialRampToValueAtTime(.0001, t + .28);
+      o.start(t); o.stop(t + .3);
+    }
+  } catch (e) {}
+}
+
+let timerPrevRemain = null;
+function renderTimer() {
+  if (!TIMER.show) return;
+  const remain = timerRemainNow();
+  if (TIMER.running && timerPrevRemain != null && timerPrevRemain > 0 && remain <= 0) timerBeep();
+  timerPrevRemain = remain;
+  const ctx = timerFace.getContext("2d");
+  ctx.setTransform(2, 0, 0, 2, 0, 0);          // 300px実体を150px表示（高DPI向け）
+  paintTimerFace(ctx, 150, remain, TIMER.duration);
+  timerDigits.textContent = fmtTimer(remain);
+  timerDigits.style.color = timerColor(remain, TIMER.duration);
+  $("timerStart").textContent = TIMER.running ? "⏸ 一時停止" : "▶ 開始";
+  $("timerStart").classList.toggle("on", TIMER.running);
+}
+setInterval(renderTimer, 200);
+setInterval(() => { if (TIMER.show) broadcastTimer(); }, 1000);   // 毎秒の同期＝後から開いたdisplayへの追い付き役
+
+/* ポップアップの位置はステージ枠(wrap)に対する割合で持つ。displayも同じ割合の場所に出すので、
+   プレゼン側とほぼ同じ位置で受講者にも見える。 */
+function timerPosFromPop() {
+  const r = wrap.getBoundingClientRect(), p = timerPop.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  TIMER.x = Math.max(0, Math.min(1, (p.left + p.width / 2 - r.left) / r.width));
+  TIMER.y = Math.max(0, Math.min(1, (p.top + p.height / 2 - r.top) / r.height));
+}
+function placeTimerPop() {
+  const r = wrap.getBoundingClientRect();
+  const w = timerPop.offsetWidth || 180, h = timerPop.offsetHeight || 280;
+  let cx = r.width ? r.left + TIMER.x * r.width : innerWidth * .85;
+  let cy = r.height ? r.top + TIMER.y * r.height : innerHeight * .6;
+  timerPop.style.left = Math.max(4, Math.min(innerWidth - w - 4, cx - w / 2)) + "px";
+  timerPop.style.top = Math.max(4, Math.min(innerHeight - h - 4, cy - h / 2)) + "px";
+}
+addEventListener("resize", () => { if (TIMER.show) placeTimerPop(); });
+
+let timerDrag = null;
+for (const el of [timerFace, timerDigits]) {
+  el.addEventListener("pointerdown", e => {
+    const p = timerPop.getBoundingClientRect();
+    timerDrag = { dx: e.clientX - p.left, dy: e.clientY - p.top };
+    el.setPointerCapture(e.pointerId); e.preventDefault();
+  });
+  el.addEventListener("pointermove", e => {
+    if (!timerDrag) return;
+    timerPop.style.left = Math.max(4, Math.min(innerWidth - timerPop.offsetWidth - 4, e.clientX - timerDrag.dx)) + "px";
+    timerPop.style.top = Math.max(4, Math.min(innerHeight - timerPop.offsetHeight - 4, e.clientY - timerDrag.dy)) + "px";
+  });
+  el.addEventListener("pointerup", () => {
+    if (!timerDrag) return;
+    timerDrag = null; timerPosFromPop(); broadcastTimer();
+  });
+}
+
+function setTimerShow(on) {
+  TIMER.show = on;
+  timerPop.classList.toggle("show", on);
+  $("btnTimer").classList.toggle("on", on);
+  if (on) { placeTimerPop(); renderTimer(); }
+  broadcastTimer();
+}
+function setTimerDuration(sec) {
+  TIMER.duration = Math.max(60, sec);
+  TIMER.running = false; TIMER.remain = TIMER.duration; timerPrevRemain = null;
+  renderTimer(); broadcastTimer();
+}
+function nudgeTimer(deltaSec) {
+  TIMER.duration = Math.max(60, TIMER.duration + deltaSec);
+  if (TIMER.running) TIMER.endAt += deltaSec * 1000;
+  else TIMER.remain = Math.max(0, TIMER.remain + deltaSec);
+  renderTimer(); broadcastTimer();
+}
+$("btnTimer").onclick = () => setTimerShow(!TIMER.show);
+for (const b of document.querySelectorAll("[data-timermin]"))
+  b.onclick = () => setTimerDuration(Number(b.dataset.timermin) * 60);
+$("timerMinus").onclick = () => nudgeTimer(-60);
+$("timerPlus").onclick = () => nudgeTimer(60);
+$("timerStart").onclick = () => {
+  if (TIMER.running) { TIMER.remain = timerRemainNow(); TIMER.running = false; }
+  else {
+    if (TIMER.remain <= 0) TIMER.remain = TIMER.duration;   // 超過のまま再開しても意味がないので仕切り直す
+    TIMER.endAt = Date.now() + TIMER.remain * 1000; TIMER.running = true;
+  }
+  timerPrevRemain = null; renderTimer(); broadcastTimer();
+};
+$("timerReset").onclick = () => { TIMER.running = false; TIMER.remain = TIMER.duration; timerPrevRemain = null; renderTimer(); broadcastTimer(); };
+$("timerClose").onclick = () => setTimerShow(false);
+
 /* 古いキャッシュのまま操作していないか判別できるよう、版数を常時表示しつつ起動時にも出す */
 $("buildTag").textContent = BUILD;
 $("helpBuild").textContent = "バージョン " + BUILD;
@@ -3338,7 +3685,11 @@ addEventListener("keydown", e => {
     if (k === "o") { $("file").click(); e.preventDefault(); return; }
     if (k === "s") { savePNG(); e.preventDefault(); return; }
     if (k === "c" && S.editMode) { copySelectedObjects(); e.preventDefault(); return; }
-    if (k === "v" && S.editMode && S.objectClipboard.length) { pasteSelectedObjects(); e.preventDefault(); return; }
+    if (k === "v") {
+      if (S.editMode && S.objectClipboard.length) { pasteSelectedObjects(); e.preventDefault(); return; }
+      pasteFromClipboardFallback();   // pasteイベントが届かない環境の保険。preventDefaultはしない
+      return;
+    }
     return;
   }
   if (e.altKey) return;
