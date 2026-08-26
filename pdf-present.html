@@ -231,7 +231,7 @@
   <button id="btnWb" data-tip="ホワイトボード  ·  W">白板</button>
   <button id="btnWeb" data-tip="ブラウザモード：Webページを表示して書き込み（ページ移動で書き込みは消えます）">ブラウザ</button>
   <div class="sep"></div>
-  <button id="btnLaser" data-tip="1：ポインターモード">1 ポインター</button>
+  <button id="btnLaser" data-tip="1：ポインターモード（灰色の下書きをタップ／なぞりでそのまま送出）">1 ポインター</button>
   <button id="btnDraw" data-tip="2：描画モード">2 描画</button>
   <button id="btnEdit" data-tip="3：編集モード（選択・移動・拡大縮小）">3 編集</button>
   <button id="btnText" data-tip="4：テキスト入力  ·  T">4 T</button>
@@ -331,6 +331,7 @@
         <tr><td><b>貼り付け画像をクリック</b></td><td>選択後、枠内ドラッグで移動・右下□で拡大縮小</td></tr>
         <tr><td><kbd>1</kbd>〜<kbd>5</kbd></td><td>ポインター／描画／編集／テキスト／送り</td></tr>
         <tr><td><kbd>3</kbd> / <b>編集</b></td><td>全オブジェクトを選択・移動・右下□で拡大縮小</td></tr>
+        <tr><td><b>1 ポインター中</b></td><td>灰色の下書きをタップ／なぞりでそのまま送出</td></tr>
         <tr><td><b>下書き送出中</b> <kbd>Shift</kbd></td><td>押している間だけ早送り</td></tr>
         <tr><td><b>下書き送出中</b> <kbd>Ctrl</kbd></td><td>残りを一気に描き切る</td></tr>
       </table>
@@ -390,7 +391,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0826-f";
+  const BUILD = "0826-g";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -1940,6 +1941,10 @@ wrap.addEventListener("pointerdown", e => {
 
   // --- 左クリック ---
   if (S.laserMode) {
+    /* ポインターモードでも、灰色の下書きをタップ／なぞりで「5 送り」と同じように送出できる。
+       モードを行き来せずに、指し示す流れのまま下書きを出すため。
+       重複送出はドラッグ1回ぶんの sendTraceIds で防ぐ */
+    if (e.button === 0) { S.sendTraceIds = new Set(); sendDraftAt(p); }
     e.preventDefault(); return; // レーザーモード中は左クリックで描画させない
   }
 
@@ -1997,6 +2002,7 @@ wrap.addEventListener("pointermove", e => {
   // レーザーの軌跡はドラッグ中だけ残す（ただ動かしただけで線が残ると画面が汚れるため）
   if (S.laserMode && e.buttons !== 0) {
     laserPts.push({ x: p.x, y: p.y, t: performance.now() });
+    if (S.sendTraceIds && (e.buttons & 1)) sendDraftAt(p);   // 左ドラッグのなぞりで下書きを送出
   }
 
   if (!S.drawing) return;
@@ -2142,6 +2148,7 @@ function endStroke(e) {
 }
 
 wrap.addEventListener("pointerup", e => {
+  if (S.laserMode) S.sendTraceIds = null;   // なぞり送出の重複防止セットはドラッグ1回で使い捨て
   if (S.sendSelecting) {
     const p=pos(e), a=S.start; S.sendSelecting=false; clearCtx(sctx,selC);
     const box={x1:Math.min(a.x,p.x),y1:Math.min(a.y,p.y),x2:Math.max(a.x,p.x),y2:Math.max(a.y,p.y)};
@@ -2171,6 +2178,7 @@ wrap.addEventListener("pointerup", e => {
   endStroke(e);
 });
 wrap.addEventListener("pointercancel", e => {
+  if (S.laserMode) S.sendTraceIds = null;
   if (S.sendSelecting) { S.sendSelecting=false; clearCtx(sctx,selC); return; }
   if (S.sendTracing) { S.sendTracing=false;S.sendTraceIds=null;return; }
   if (S.shadowTransform) { S.shadowTransform=null;redraw();broadcastState();return; }
