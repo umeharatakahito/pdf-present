@@ -30,10 +30,75 @@ process.on("unhandledRejection", err => {
 
 const PORT = Number(process.env.PORT) || 8787;
 const ROOT = __dirname;
-const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css" };
+const MIME = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css",
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+  ".svg": "image/svg+xml", ".webp": "image/webp", ".ico": "image/x-icon", ".pdf": "application/pdf",
+  ".json": "application/json", ".txt": "text/plain; charset=utf-8",
+  ".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg", ".wav": "audio/wav",
+  ".woff": "font/woff", ".woff2": "font/woff2",
+};
+
+/* ---------- ブラウザモード用のローカルファイル配信 ----------
+   file:// のURLはhttp配信のページ（iframe）へ埋め込めないため、プレゼン画面が
+   登録したローカルHTMLをここが代わりに配る。画像やCSSの相対参照が生きるよう、
+   登録ファイルと同じフォルダー内だけを /localshare/<id>/<相対パス> で配信する。
+   ・登録（POST /localshare）はこのPC自身（ループバック）からしか受け付けない。
+     LAN内の他端末からディスクを読ませないための制限。
+   ・配信（GET）は登録済みフォルダーの中だけ。外へ出るパスは拒否する。 */
+const localShares = new Map();   // id -> { dir, name }
+const localShareIds = new Map(); // フルパス -> id（同じファイルの重複登録を防ぐ）
+const isLoopback = req => {
+  const a = req.socket.remoteAddress || "";
+  return a === "127.0.0.1" || a === "::1" || a === "::ffff:127.0.0.1";
+};
+
+function handleLocalShareRegister(req, res) {
+  if (!isLoopback(req)) { res.writeHead(403); return res.end("プレゼン画面を http://localhost で開いた時だけ登録できます"); }
+  let body = "";
+  req.on("data", c => { body += c; if (body.length > 10000) req.destroy(); });
+  req.on("end", () => {
+    try {
+      const raw = String(JSON.parse(body).path || "");
+      const full = path.resolve(raw);
+      const st = fs.statSync(full);
+      if (!st.isFile()) throw new Error("ファイルではありません");
+      let id = localShareIds.get(full);
+      if (!id) {
+        id = crypto.randomBytes(8).toString("hex");
+        localShareIds.set(full, id);
+        localShares.set(id, { dir: path.dirname(full), name: path.basename(full) });
+      }
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ url: `/localshare/${id}/${encodeURIComponent(localShares.get(id).name)}` }));
+    } catch (err) {
+      res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("ファイルを開けません: " + (err && err.message || err));
+    }
+  });
+}
+
+function handleLocalShareGet(p, res) {
+  const m = p.match(/^\/localshare\/([0-9a-f]+)\/(.+)$/);
+  const rec = m && localShares.get(m[1]);
+  if (!rec) { res.writeHead(404); return res.end("Not Found"); }
+  const base = path.normalize(rec.dir + path.sep);
+  const target = path.normalize(path.join(rec.dir, m[2]));
+  if (!target.toLowerCase().startsWith(base.toLowerCase())) { res.writeHead(403); return res.end("Forbidden"); }
+  fs.readFile(target, (err, data) => {
+    if (err) { res.writeHead(404); return res.end("Not Found"); }
+    res.writeHead(200, {
+      "Content-Type": MIME[path.extname(target).toLowerCase()] || "application/octet-stream",
+      "Cache-Control": "no-store, must-revalidate",
+    });
+    res.end(data);
+  });
+}
 
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent((req.url || "/").split("?")[0]);
+  if (req.method === "POST" && p === "/localshare") return handleLocalShareRegister(req, res);
+  if (p.startsWith("/localshare/")) return handleLocalShareGet(p, res);
   if (p === "/") p = "/remote.html";
   const file = path.normalize(path.join(ROOT, p));
   if (!file.startsWith(ROOT)) { res.writeHead(403); return res.end("Forbidden"); }

@@ -36,7 +36,7 @@
 <script>
 (() => {
 "use strict";
-const BUILD="0826-a";
+const BUILD="0826-c";
 const surface=document.getElementById("surface"), base=document.getElementById("base"), live=document.getElementById("live"), cursor=document.getElementById("cursor");
 const bctx=base.getContext("2d"), lctx=live.getContext("2d"), cctx=cursor.getContext("2d"), status=document.getElementById("status");
 let R={w:1280,h:720,aspect:16/9}, bg=null, objs=[], images=new Map(), mode="draw", sendMode=false, pointerHold=false, pointerWidth=4, viewKey="";
@@ -102,9 +102,10 @@ function syncWebFrames(web){
   for(const f of [...webFrames.children])if(!ids.has(f.dataset.tabId))f.remove();
   for(const tab of web.tabs){
     let f=webFrames.querySelector(`iframe[data-tab-id="${tab.id}"]`);
-    if(!f){f=document.createElement("iframe");f.dataset.tabId=tab.id;f.setAttribute("allow","fullscreen");webFrames.appendChild(f)}
     const stamp=`${tab.nav||0}\n${tab.url||""}`;
-    if(f.dataset.stamp!==stamp){f.dataset.stamp=stamp;f.src=tab.url||"about:blank"}
+    /* URLが変わったら要素ごと作り直す（読み込み拒否で固まったiframeはsrc差し替えでは復帰しない） */
+    if(f&&f.dataset.stamp!==stamp){f.remove();f=null}
+    if(!f){f=document.createElement("iframe");f.dataset.tabId=tab.id;f.dataset.stamp=stamp;f.setAttribute("allow","fullscreen");f.src=tab.url||"about:blank";webFrames.appendChild(f)}
     f.classList.toggle("active",tab.id===web.active);
   }
   scaleWebFrames();

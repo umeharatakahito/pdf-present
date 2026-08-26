@@ -281,7 +281,7 @@
 <div id="webBar">
   <div id="webTabs"></div>
   <button id="webAddTab" data-tip="新しいタブ（▶や＋頁でも追加できます）">＋</button>
-  <input id="webUrl" type="text" placeholder="https:// アドレスを入力してEnter" spellcheck="false">
+  <input id="webUrl" type="text" placeholder="https://… か C:\…\教材.html を貼り付け（貼ればそのまま開きます）" spellcheck="false">
   <button id="webGo" data-tip="入力したアドレスを開く（受講者画面にも同じページが出ます）">開く</button>
   <button id="webReloadBtn" data-tip="このタブを読み直す。ページ内を操作してずれた時の合わせ直しにも使う">↻</button>
   <button id="webBrowseTog" data-tip="ONの間はWebページを直接操作（スクロール・クリック）。ページ内の操作は受講者画面には映りません">🖱 ページ操作</button>
@@ -390,7 +390,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0826-b";
+  const BUILD = "0826-c";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -486,7 +486,7 @@ function recoveryState() {
     version: 1, savedAt: Date.now(), hasPdf: !!S.pdfBytes, pdfName: S.pdfName,
     mode: S.mode, pdfPage: S.pdfPage, pdfPages: S.pdfPages,
     wbPage: S.wbPage, wbPages: S.wbPages, bbPage: S.bbPage, bbPages: S.bbPages,
-    webTabs: S.webTabs.map(t => ({ id: t.id, url: t.url })), webActive: S.webActive,
+    webTabs: S.webTabs.map(t => ({ id: t.id, url: t.url, local: t.local || null })), webActive: S.webActive,
     layers: cloneJSON(S.layers), draftLayers: cloneJSON(S.draftLayers), memoLayers: cloneJSON(S.memoLayers),
     color: S.color, width: S.width, textSize: S.textSize,
     tool: S.sendMode ? "send" : S.shadowMode ? "shadow" : S.draftMode ? "draftMode" : S.editMode ? "edit" : S.textMode ? "text" : S.laserMode ? "laser" : "draw",
@@ -552,7 +552,7 @@ async function restoreRecoverySnapshot() {
     S.bbPage = Math.max(1, Math.min(saved.bbPage || 1, S.bbPages));
     /* ブラウザモードのタブ一覧（用意したURL）は復元する。書き込みは復元しない
        （再読込＝ページ移動なのでリセットの約束どおり消える） */
-    S.webTabs = (saved.webTabs || []).map(t => ({ id: t.id || newWebTabId(), url: t.url || "", nav: 0 }));
+    S.webTabs = (saved.webTabs || []).map(t => ({ id: t.id || newWebTabId(), url: t.url || "", local: t.local || null, nav: 0 }));
     S.webActive = S.webTabs.some(t => t.id === saved.webActive) ? saved.webActive : (S.webTabs[0]?.id || null);
     webResetInk();
     S.mode = saved.mode === "wb" ? "wb" : saved.mode === "bb" ? "bb"
@@ -1788,7 +1788,8 @@ function undo() {
 /* ---------- マウス操作 ---------- */
 wrap.addEventListener("contextmenu", e => e.preventDefault());
 document.addEventListener("contextmenu", e => {
-  if ($("drop").classList.contains("hide") && !$("bar").contains(e.target)) e.preventDefault();
+  /* ツールバーとブラウザモードのタブバー（URL欄の右クリック貼り付け）は標準メニューを許可 */
+  if ($("drop").classList.contains("hide") && !$("bar").contains(e.target) && !$("webBar").contains(e.target)) e.preventDefault();
 });
 
 function shapeOf(e) {
@@ -2859,7 +2860,26 @@ const activeWebTab = () => S.webTabs.find(t => t.id === S.webActive) || null;
 function normalizeWebUrl(raw) {
   const s = (raw || "").trim();
   if (!s) return "";
+  if (s.startsWith("/")) return s;                 // /localshare/... など同一サーバー内のパス
   return /^[a-z][a-z0-9+.-]*:/i.test(s) ? s : "https://" + s;
+}
+
+/* ローカルファイルの指定（file:///C:/... や C:\...）。
+   http配信のページはfile://をiframeへ埋め込めないため、server.jsに登録して
+   /localshare/<id>/... のhttp配信へ変換してから開く。displayも同じサーバーから取れる */
+const isLocalPathInput = s => /^file:/i.test(s) || /^[a-zA-Z]:[\\/]/.test(s) || /^\\\\/.test(s);
+async function registerLocalShare(raw) {
+  let p = raw.trim();
+  if (/^file:/i.test(p)) {
+    p = decodeURIComponent(p.replace(/^file:\/*/i, ""));
+    if (/^\/[a-zA-Z]:/.test(p)) p = p.slice(1);      // /C:/... -> C:/...
+  }
+  const res = await fetch("/localshare", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: p }),
+  });
+  if (!res.ok) throw new Error(await res.text().catch(() => "HTTP " + res.status));
+  return (await res.json()).url;
 }
 
 /* ページ移動＝リセット。ブラウザモードの書き込みは残さない約束なので、
@@ -2878,14 +2898,18 @@ function syncWebFrames() {
   const scale = (S.w || WEB_VIEW_W) / WEB_VIEW_W;
   for (const tab of S.webTabs) {
     let f = box.querySelector(`iframe[data-tab-id="${tab.id}"]`);
+    const stamp = `${tab.nav || 0}\n${tab.url || ""}`;
+    /* URLが変わったら要素ごと作り直す。読み込みを拒否された（file://等の）iframeは
+       エラーページのまま固まり、srcを入れ直しても復帰しないことがあるため */
+    if (f && f.dataset.stamp !== stamp) { f.remove(); f = null; }
     if (!f) {
       f = document.createElement("iframe");
       f.dataset.tabId = tab.id;
+      f.dataset.stamp = stamp;
       f.setAttribute("allow", "fullscreen");
+      f.src = tab.url || "about:blank";
       box.appendChild(f);
     }
-    const stamp = `${tab.nav || 0}\n${tab.url || ""}`;
-    if (f.dataset.stamp !== stamp) { f.dataset.stamp = stamp; f.src = tab.url || "about:blank"; }
     f.style.transform = `scale(${scale})`;
     f.classList.toggle("active", tab.id === S.webActive);
   }
@@ -2904,7 +2928,10 @@ function updateWebBar() {
     const b = document.createElement("button");
     b.className = "webTab" + (tab.id === S.webActive ? " on" : "");
     let label = "新しいタブ";
-    if (tab.url) { try { label = new URL(tab.url).hostname || tab.url; } catch (_) { label = tab.url; } }
+    if (tab.url) {
+      if (tab.url.startsWith("/localshare/")) label = decodeURIComponent(tab.url.split("/").pop());  // ローカルファイル名
+      else { try { label = new URL(tab.url).hostname || tab.url; } catch (_) { label = tab.url; } }
+    }
     b.title = tab.url || "空のタブ";
     const name = document.createElement("span");
     name.textContent = `${i + 1}: ${label}`;
@@ -2952,18 +2979,35 @@ async function closeWebTab(id) {
   await webChanged(wasActive);
 }
 async function webNavigate(raw) {
-  const url = normalizeWebUrl(raw);
+  const input = (raw || "").trim();
+  if (!input) return;
+  let url;
+  if (isLocalPathInput(input)) {
+    try { url = await registerLocalShare(input); }
+    catch (err) {
+      return toast(/HTTP 404/.test(err.message) ? "サーバーが古くローカルファイル配信に未対応です（server.exeを更新してください）"
+                                                 : "ローカルファイルを開けませんでした: " + err.message);
+    }
+  } else {
+    url = normalizeWebUrl(input);
+  }
   if (!url) return;
   commitText();
   const tab = activeWebTab();
   if (!tab) return addWebTab(url);
-  tab.url = url; tab.nav = (tab.nav || 0) + 1;
+  tab.url = url; tab.local = isLocalPathInput(input) ? input : null;   // ↻での再登録用に元のパスを覚える
+  tab.nav = (tab.nav || 0) + 1;
   await webChanged();
 }
 async function webReload() {
   const tab = activeWebTab();
   if (!tab || !tab.url) return;
   commitText();
+  /* ローカルファイルはサーバー再起動で登録が消えるので、読み直しのたびに登録し直す */
+  if (tab.local) {
+    try { tab.url = await registerLocalShare(tab.local); }
+    catch (err) { return toast("ローカルファイルを開けませんでした: " + err.message); }
+  }
   tab.nav = (tab.nav || 0) + 1;
   await webChanged();
   toast("読み直しました（受講者画面も読み直します）");
@@ -3772,6 +3816,10 @@ $("webUrl").addEventListener("keydown", e => {
   e.stopPropagation();                          // 入力中の文字をショートカットに拾わせない
   if (e.key === "Enter") { webNavigate(e.target.value); e.target.blur(); }
   if (e.key === "Escape") e.target.blur();
+});
+/* URL欄に貼り付けたらそのまま開く（貼ったのに開かない、という迷いを無くす） */
+$("webUrl").addEventListener("paste", () => {
+  setTimeout(() => { const v = $("webUrl").value; if (v.trim()) { webNavigate(v); $("webUrl").blur(); } }, 0);
 });
 $("webReloadBtn").onclick = webReload;
 $("webBrowseTog").onclick = () => setWebBrowse(!S.webBrowse);
