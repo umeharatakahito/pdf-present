@@ -272,7 +272,7 @@
   <span id="buildTag" data-tip="この画面の版数。古い画面を掴んでいないかの確認用">-</span>
   </div>
   </div>
-  <div id="nextPeek" data-tip="次のスライド（クリックで送り／左右ドラッグ・ホイールで大きさ変更）">
+  <div id="nextPeek" data-tip="PDF中は次のスライド（クリックで送り）。白板・ブラウザ中は戻り先（クリックで戻る）。ドラッグ（右・上で大きく）かホイールで大きさ変更">
     <canvas id="nextPeekCanvas" width="208" height="117"></canvas>
     <span id="nextPeekLabel">次</span>
   </div>
@@ -390,7 +390,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0826-a";
+  const BUILD = "0826-b";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -422,6 +422,7 @@ const S = {
      navはタブ内での読み直し回数。増えるとdisplay側も同じタブを読み直す。 */
   webTabs: [],                 // [{id, url, nav}]
   webActive: null, webBrowse: false,
+  webReturn: null,             // ブラウザモードに入る前にいたボード。下見の「戻る」の戻り先
   layers: {},                  // キー -> オブジェクト配列
   draftLayers: {},             // 保存済み下書き。Windowsには描かずiPadだけへ送る
   memoLayers: {},              // iPad専用メモ。上矢印でもWindowsへ送出できない
@@ -2657,6 +2658,9 @@ async function processReplayQueue() {
 
 addEventListener("paste", e => {
   lastPasteEventAt = Date.now();
+  /* URL欄など通常の入力欄への貼り付けはブラウザ標準に任せる。
+     ここで奪うと「URLを貼ったのにテキスト描画になる」誤動作になる */
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
   if (passive) return;
   const typing = textbox.style.display === "block";
   const items = [...(e.clipboardData?.items || [])];
@@ -2988,6 +2992,7 @@ async function setMode(m) {
     wrap.classList.toggle("drawing", !S.textMode && !S.laserMode);
     if (!S.webTabs.length) S.webTabs.push({ id: newWebTabId(), url: "", nav: 0 });
     if (!activeWebTab()) S.webActive = S.webTabs[0].id;
+    if (S.mode !== "web") S.webReturn = S.mode;   // 下見の「戻る」の戻り先として覚える
   }
   S.mode = m;
   updateWebBar();
@@ -3497,17 +3502,32 @@ async function deleteSorterPage() {
   scheduleRecoverySave(); renderSorter(); await render(); broadcastState();
 }
 
-/* ---------- 次スライドの下見（ツールバー右端の小さなプレビュー） ----------
-   話しながら「次に何が来るか」を思い出すための物。PDFの再描画は重いので、
-   次ページの中身（ページの入れ替えや書込み数）が変わった時だけ描き直す。 */
+/* ---------- スライドの下見（ツールバー右端の小さなプレビュー） ----------
+   PDFモードでは「次に何が来るか」を思い出すための次ページ。
+   白板・ブラウザモードでは寄り道中なので、次ではなく「戻り先のスライド」を出し、
+   クリックでそこへ戻る。PDFの再描画は重いので、内容が変わった時だけ描き直す。 */
 const peekBox = $("nextPeek"), peekCanvas = $("nextPeekCanvas"), peekLabel = $("nextPeekLabel");
 let peekDrawnKey = null, peekSeq = 0;
 
-/* 下見の表示幅。左右ドラッグかホイールで変えられ、次回起動時も覚えている */
-let peekW = Math.min(320, Math.max(60, +localStorage.getItem("nextPeekW") || 104));
+/* 下見が「戻り先」を出す時の戻り先ボード。null なら従来どおり「次のページ」を出す。
+   ・ブラウザモード … 入る前にいたボード（S.webReturn）。無ければPDF、PDFが無ければ白板
+   ・白板/黒板 … PDFがあればPDF（PDFの続きに戻るのが目的）。PDFの無い白板だけの運用では従来どおり次ページ */
+function peekReturnBoard() {
+  if (S.mode === "web") {
+    if (S.webReturn === "wb" || S.webReturn === "bb") return S.webReturn;
+    return S.doc ? "pdf" : "wb";
+  }
+  if ((S.mode === "wb" || S.mode === "bb") && S.doc) return "pdf";
+  return null;
+}
+
+/* 下見の表示幅。ドラッグ（右か上で大きく・左か下で小さく）かホイールで変えられ、
+   次回起動時も覚えている */
+const PEEK_MIN = 60, PEEK_MAX = 480;
+let peekW = Math.min(PEEK_MAX, Math.max(PEEK_MIN, +localStorage.getItem("nextPeekW") || 104));
 peekCanvas.style.width = peekW + "px";
 function setPeekW(w, { final = false } = {}) {
-  peekW = Math.min(320, Math.max(60, Math.round(w)));
+  peekW = Math.min(PEEK_MAX, Math.max(PEEK_MIN, Math.round(w)));
   peekCanvas.style.width = peekW + "px";
   if (final) {
     localStorage.setItem("nextPeekW", String(peekW));
@@ -3519,25 +3539,30 @@ function setPeekW(w, { final = false } = {}) {
 let peekDrag = null, peekSuppressClick = false;
 peekBox.onclick = () => {
   if (peekSuppressClick) { peekSuppressClick = false; return; }   // ドラッグ後のclickは無視
+  const ret = peekReturnBoard();
+  if (ret) return setMode(ret);        // 各ボードは自分のページ位置を覚えているので、戻すのはモードだけでよい
   goPage(curPage() + 1);
 };
 peekBox.addEventListener("pointerdown", e => {
   if (e.button !== 0) return;
-  peekDrag = { x: e.clientX, w: peekW, moved: false };
-  peekBox.setPointerCapture(e.pointerId);
+  peekDrag = { x: e.clientX, y: e.clientY, w: peekW, moved: false };
+  try { peekBox.setPointerCapture(e.pointerId); } catch (_) {}
 });
 peekBox.addEventListener("pointermove", e => {
   if (!peekDrag) return;
-  const dx = e.clientX - peekDrag.x;
-  if (!peekDrag.moved && Math.abs(dx) < 5) return;   // 数px以内はクリック扱いのまま
+  const dx = e.clientX - peekDrag.x, dy = e.clientY - peekDrag.y;
+  /* 横だけでなく縦にも効かせる（右か上へ＝大きく）。斜めは大きい方の軸に従う */
+  const d = Math.abs(dx) >= Math.abs(dy) ? dx : -dy;
+  if (!peekDrag.moved && Math.abs(d) < 5) return;   // 数px以内はクリック扱いのまま
   peekDrag.moved = true;
-  setPeekW(peekDrag.w + dx);
+  setPeekW(peekDrag.w + d);
 });
 peekBox.addEventListener("pointerup", () => {
   if (!peekDrag) return;
   if (peekDrag.moved) { peekSuppressClick = true; setPeekW(peekW, { final: true }); }
   peekDrag = null;
 });
+peekBox.addEventListener("pointercancel", () => { peekDrag = null; });
 peekBox.addEventListener("wheel", e => {
   e.preventDefault();
   setPeekW(peekW + (e.deltaY < 0 ? 12 : -12), { final: true });
@@ -3561,10 +3586,46 @@ function peekOverlayInk(canvas, key) {
   ctx.restore();
 }
 
+/* 戻り先ボードの現在ページを描く（白板・ブラウザモード用の下見） */
+async function renderReturnPeek(ret) {
+  const page = ret === "pdf" ? S.pdfPage : ret === "wb" ? S.wbPage : S.bbPage;
+  const total = ret === "pdf" ? (S.pdfOrder.length || S.pdfPages) : ret === "wb" ? S.wbPages : S.bbPages;
+  const layer = ret === "pdf" ? `pdf:${currentPdfItem()?.id || S.pdfPage}` : `${ret}:${page}`;
+  const inkCount = (S.layers[layer] || []).length + (S.draftLayers[layer] || []).length + (S.memoLayers[layer] || []).length;
+  const key = `return:${layer}#${inkCount}`;
+  if (key === peekDrawnKey) return;
+  const seq = ++peekSeq;
+  const W = Math.round(peekW * 2);
+  const off = document.createElement("canvas");
+  if (ret === "pdf") {
+    const src = currentPdfSource();
+    if (!src?.doc) return;
+    try {
+      const pdfPage = await src.doc.getPage(currentPdfItem().sourcePage);
+      const vp = pdfPage.getViewport({ scale: W / pdfPage.getViewport({ scale: 1 }).width });
+      off.width = W; off.height = Math.ceil(vp.height);
+      await pdfPage.render({ canvasContext: off.getContext("2d"), viewport: vp }).promise;
+    } catch (_) { return; }
+  } else {
+    off.width = W; off.height = Math.round(W * 9 / 16);
+    const ctx = off.getContext("2d");
+    ctx.fillStyle = ret === "bb" ? "#101014" : "#fff";
+    ctx.fillRect(0, 0, off.width, off.height);
+  }
+  peekOverlayInk(off, layer);
+  if (seq !== peekSeq) return;
+  peekCanvas.width = off.width; peekCanvas.height = off.height;
+  peekCanvas.getContext("2d").drawImage(off, 0, 0);
+  const name = ret === "pdf" ? "PDF" : ret === "wb" ? "白板" : "黒板";
+  peekLabel.textContent = `戻る: ${name} ${page} / ${total}`;
+  peekDrawnKey = key;
+}
+
 async function renderNextPeek() {
-  if (S.mode === "web") { peekDrawnKey = null; return; }   // Webページは描けないので下見なし（updateUIで非表示）
   if (S.mode === "pdf" && !S.doc) { peekBox.style.display = "none"; peekDrawnKey = null; return; }
   peekBox.style.display = "";
+  const ret = peekReturnBoard();
+  if (ret) return renderReturnPeek(ret);
   const total = curTotal(), next = curPage() + 1;
   const key = nextPeekKey(next, total);
   if (key === peekDrawnKey) return;
@@ -3628,7 +3689,6 @@ function updateUI() {
     $(id).disabled = S.mode === "web";
     $(id).style.opacity = S.mode === "web" ? .4 : 1;
   }
-  $("nextPeek").style.display = S.mode === "web" ? "none" : "";
   updateWebBar();
   $("btnText").classList.toggle("on", S.textMode);
   $("btnDraw").classList.toggle("on", !S.textMode && !S.editMode && !S.laserMode && !S.shadowMode && !S.draftMode && !S.sendMode);
@@ -3663,7 +3723,7 @@ async function startNewPresentation() {
   catch (err) { recoveryReady = true; return toast("復元データを消去できませんでした: " + err.message); }
   S.doc = null; S.pdfBytes = null; S.pdfName = "presentation.pdf"; S.pdfPage = 1; S.pdfPages = 0; S.pdfSources = []; S.pdfOrder = [];
   S.mode = "wb"; S.wbPage = S.wbPages = 1; S.bbPage = S.bbPages = 1;
-  S.webTabs = []; S.webActive = null; S.webBrowse = false; $("webFrames").innerHTML = "";
+  S.webTabs = []; S.webActive = null; S.webBrowse = false; S.webReturn = null; $("webFrames").innerHTML = "";
   S.layers = {}; S.draftLayers = {}; S.memoLayers = {}; S.undo = [];
   S.selectedObjects = []; S.selectedImage = null; S.selectedShadow = null; S.objectClipboard = [];
   S.objectTransform = S.imageTransform = S.shadowTransform = null;
