@@ -390,7 +390,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0826-e";
+  const BUILD = "0826-f";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -2672,13 +2672,14 @@ async function processReplayQueue() {
 
 addEventListener("paste", e => {
   lastPasteEventAt = Date.now();
-  /* URL欄など通常の入力欄への貼り付けはブラウザ標準に任せる。
-     ここで奪うと「URLを貼ったのにテキスト描画になる」誤動作になる */
-  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
   if (passive) return;
   const typing = textbox.style.display === "block";
   const items = [...(e.clipboardData?.items || [])];
   const imgItem = items.find(i => i.type.startsWith("image/"));
+  /* 文字の貼り付けで、URL欄など通常の入力欄が対象ならブラウザ標準に任せる。
+     ここで奪うと「URLを貼ったのにテキスト描画になる」誤動作になる。
+     画像はどこにフォーカスがあっても注釈として貼る（入力欄に画像は入らないため） */
+  if (!imgItem && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) return;
   if (imgItem) {
     const file = imgItem.getAsFile();
     if (!file) return;
@@ -2709,7 +2710,7 @@ function pasteTextAsTextbox(text) {
    キー入力から少し待ってもpasteが来なければ Async Clipboard API で直接読む。
    通常経路が生きていれば二重貼付けになるので、必ずpasteイベントの到着を先に確認する。 */
 let lastPasteEventAt = 0, pasteFallbackBusy = false;
-async function pasteFromClipboardFallback() {
+async function pasteFromClipboardFallback({ imageOnly = false } = {}) {
   if (pasteFallbackBusy || passive || !navigator.clipboard?.read) return;
   pasteFallbackBusy = true;
   try {
@@ -2726,6 +2727,7 @@ async function pasteFromClipboardFallback() {
       reader.readAsDataURL(blob);
       return;
     }
+    if (imageOnly) return;                 // ページ操作中の保険経路は文字を奪わない
     if (textbox.style.display === "block") return;
     const text = await navigator.clipboard.readText().catch(() => "");
     if (text && text.trim()) pasteTextAsTextbox(text);
@@ -2997,6 +2999,22 @@ function hookWebOps(f, tabId) {
     if (!passive && ws && ws.readyState === 1)
       ws.send(JSON.stringify({ t: "cursor", origin: "windows", visible: false, x: 0, y: 0, tool: "laser", color: S.color, width: S.width, dragging: false }));
   });
+  /* 教材の上でも画像コピペできるようにする。ページ操作中はフォーカスがiframeの中にあり、
+     親画面はCtrl+Vを受け取れないため、中から拾って注釈の画像貼り付けへ回す。
+     文字の貼り付けはページ内の入力欄の仕事なので奪わない */
+  doc.addEventListener("paste", e => {
+    lastPasteEventAt = Date.now();
+    const imgItem = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith("image/"));
+    const file = imgItem && imgItem.getAsFile();
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => pasteImage(reader.result);
+    reader.readAsDataURL(file);
+  }, true);
+  doc.addEventListener("keydown", e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v")
+      pasteFromClipboardFallback({ imageOnly: true });   // pasteイベントが届かない環境の保険（画像だけ拾う）
+  }, true);
 }
 
 function updateWebBar() {
@@ -3900,7 +3918,7 @@ $("btnPages").onclick = openSorter;
 $("btnWb").onclick = () => setMode("wb");
 $("btnWeb").onclick = () => setMode("web");
 $("webAddTab").onclick = () => addWebTab();
-$("webGo").onclick = () => webNavigate($("webUrl").value);
+$("webGo").onclick = () => { webNavigate($("webUrl").value); $("webUrl").blur(); };  // フォーカスを残すと後のCtrl+Vが入力欄行きになる
 $("webUrl").addEventListener("keydown", e => {
   e.stopPropagation();                          // 入力中の文字をショートカットに拾わせない
   if (e.key === "Enter") { webNavigate(e.target.value); e.target.blur(); }
