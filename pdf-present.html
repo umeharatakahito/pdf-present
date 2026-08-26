@@ -390,7 +390,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0826-d";
+  const BUILD = "0826-e";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -2921,11 +2921,82 @@ function syncWebFrames() {
       f.dataset.stamp = stamp;
       f.setAttribute("allow", "fullscreen");
       f.src = tab.url || "about:blank";
+      f.addEventListener("load", () => hookWebOps(f, tab.id));   // ページが読み込まれるたびに操作の同期を仕込む
       box.appendChild(f);
     }
     f.style.transform = `scale(${scale})`;
     f.classList.toggle("active", tab.id === S.webActive);
   }
+}
+
+/* ---------- ページ操作の受講者画面への同期 ----------
+   ローカル教材（/localshare配信）はプレゼン画面と受講者画面が同一オリジンで同じページを
+   開くため、中の文書に手が届く。ページ操作モードでのスクロール・クリック・入力を捕まえ、
+   「どの要素か（idか、htmlからの子番号の道順）」と値を {t:"webOp"} で送る。
+   受講者側は同じ場所の要素へ同じ操作を再生する。外部サイト（クロスオリジン）は文書へ
+   触れないので対象外（従来どおりURL単位の同期のみ）。
+   受講者側でもページ自身のJSが動くため、サーバーへ問い合わせるページでは結果が
+   両画面で違い得る（例: LLMの応答）。その時は↻で合わせ直す。 */
+function webOpTarget(doc, el) {
+  if (!el || el.nodeType !== 1) return null;
+  if (el.id) return { id: el.id };
+  const idx = [];
+  let node = el;
+  while (node && node !== doc.documentElement) {
+    const parent = node.parentElement;
+    if (!parent) return null;
+    idx.unshift([...parent.children].indexOf(node));
+    node = parent;
+  }
+  return { idx };
+}
+let webCursorSentAt = 0;
+function hookWebOps(f, tabId) {
+  let doc; try { doc = f.contentDocument; } catch (_) { return; }   // 外部サイトは触れない
+  if (!doc || !doc.documentElement) return;
+  const send = op => { if (!passive && ws && ws.readyState === 1) ws.send(JSON.stringify({ t: "webOp", tab: tabId, ...op })); };
+  /* スクロールは連発するので、対象ごとに60ms待って最後の位置だけ送る */
+  const scrollTimers = new Map();
+  doc.addEventListener("scroll", e => {
+    const raw = e.target === doc ? null : e.target;
+    if (scrollTimers.has(raw)) return;
+    scrollTimers.set(raw, setTimeout(() => {
+      scrollTimers.delete(raw);
+      const el = raw || doc.scrollingElement || doc.documentElement;
+      const target = raw ? webOpTarget(doc, raw) : {};
+      if (!target) return;
+      send({ kind: "scroll", ...target, x: el.scrollLeft, y: el.scrollTop });
+    }, 60));
+  }, { capture: true, passive: true });
+  doc.addEventListener("click", e => {
+    const target = webOpTarget(doc, e.target);
+    if (target) send({ kind: "click", ...target });
+  }, true);
+  const sendInput = e => {
+    const el = e.target, target = webOpTarget(doc, el);
+    if (!target) return;
+    if (el.isContentEditable) return send({ kind: "html", ...target, html: el.innerHTML });
+    if (!("value" in el)) return;
+    const op = { kind: "input", ...target, value: el.value };
+    if (el.type === "checkbox" || el.type === "radio") op.checked = el.checked;
+    send(op);
+  };
+  doc.addEventListener("input", sendInput, true);
+  doc.addEventListener("change", sendInput, true);
+  /* ページ操作中は注釈キャンバスが素通しでマウス位置が送れないため、
+     iframeの中から位置を拾って受講者画面のポインター（赤い点）を動かす */
+  doc.addEventListener("mousemove", e => {
+    const now = performance.now();
+    if (now - webCursorSentAt < 40 || passive || !ws || ws.readyState !== 1) return;
+    webCursorSentAt = now;
+    ws.send(JSON.stringify({ t: "cursor", origin: "windows", visible: true,
+      x: e.clientX / WEB_VIEW_W, y: e.clientY / WEB_VIEW_H,
+      tool: "laser", color: S.color, width: S.width, dragging: false }));
+  }, { capture: true, passive: true });
+  doc.documentElement.addEventListener("mouseleave", () => {
+    if (!passive && ws && ws.readyState === 1)
+      ws.send(JSON.stringify({ t: "cursor", origin: "windows", visible: false, x: 0, y: 0, tool: "laser", color: S.color, width: S.width, dragging: false }));
+  });
 }
 
 function updateWebBar() {
@@ -3028,8 +3099,13 @@ async function webReload() {
 function setWebBrowse(on) {
   S.webBrowse = on;
   updateWebBar();
-  toast(on ? "ページ操作モード：スクロール・クリックはこの画面だけ。受講者画面には映りません"
-           : "書き込みモードに戻りました");
+  if (on) {
+    let sameOrigin = false;
+    const f = $("webFrames").querySelector(`iframe[data-tab-id="${S.webActive}"]`);
+    try { sameOrigin = !!(f && f.contentDocument); } catch (_) {}
+    toast(sameOrigin ? "ページ操作モード：スクロール・入力・クリックは受講者画面にも同期されます"
+                     : "ページ操作モード：外部サイトの操作は受講者画面には映りません（↻で合わせ直せます）");
+  } else toast("書き込みモードに戻りました");
 }
 
 async function setMode(m) {

@@ -36,7 +36,7 @@
 <script>
 (() => {
 "use strict";
-const BUILD="0826-d";
+const BUILD="0826-e";
 const surface=document.getElementById("surface"), base=document.getElementById("base"), live=document.getElementById("live"), cursor=document.getElementById("cursor");
 const bctx=base.getContext("2d"), lctx=live.getContext("2d"), cctx=cursor.getContext("2d"), status=document.getElementById("status");
 let R={w:1280,h:720,aspect:16/9}, bg=null, objs=[], images=new Map(), mode="draw", sendMode=false, pointerHold=false, pointerWidth=4, viewKey="";
@@ -109,6 +109,27 @@ function syncWebFrames(web){
     f.classList.toggle("active",tab.id===web.active);
   }
   scaleWebFrames();
+}
+
+/* プレゼン画面のページ操作（スクロール・クリック・入力）を同じ場所の要素へ再生する。
+   ローカル教材（同一オリジン）だけが対象。要素は id か「htmlからの子番号の道順」で探す。 */
+function applyWebOp(m){
+  const f=webFrames.querySelector(`iframe[data-tab-id="${m.tab}"]`);
+  let doc;try{doc=f&&f.contentDocument}catch(e){return}
+  if(!doc||!doc.documentElement)return;
+  let el=null;
+  if(m.id!=null)el=doc.getElementById(m.id);
+  else if(Array.isArray(m.idx)){el=doc.documentElement;for(const i of m.idx){el=el&&el.children[i];if(!el)return}}
+  if(m.kind==="scroll"){
+    const t=(m.id!=null||Array.isArray(m.idx))?el:(doc.scrollingElement||doc.documentElement);
+    if(t){t.scrollLeft=m.x||0;t.scrollTop=m.y||0}
+  }else if(m.kind==="click"&&el)el.click();
+  else if(m.kind==="input"&&el){
+    if("checked" in m)el.checked=m.checked;
+    if("value" in m)el.value=m.value;
+    el.dispatchEvent(new Event("input",{bubbles:true}));
+    el.dispatchEvent(new Event("change",{bubbles:true}));
+  }else if(m.kind==="html"&&el)el.innerHTML=m.html;
 }
 setInterval(()=>{if([...images.values()].some(img=>img.src.startsWith("data:image/gif")))redraw()},33);
 function drawLive(){lctx.save();lctx.setTransform(1,0,0,1,0,0);lctx.clearRect(0,0,live.width,live.height);lctx.restore();if(liveObject)drawObject(lctx,liveObject)}
@@ -338,6 +359,7 @@ function onMessage(m){
   if(m.t==="state"){const nextKey=`${m.board||"pdf"}:${m.page||1}`;if(viewKey&&nextKey!==viewKey)laserTrails.clear();viewKey=nextKey;document.title=m.board==="web"?"Browser":m.hasPdf&&m.pdfName?m.pdfName:(m.board==="wb"?"Whiteboard":"PDF Presenter Display");board=m.board||"pdf";page=m.page||1;syncWebFrames(m.web);stageKnown=stageKnown||!!(m.stageW&&m.stageH);mode=m.mode||mode;sendMode=!!m.sendMode;pointerHold=!!m.pointerHold;pointerWidth=m.width||pointerWidth;if(m.stageW&&m.stageH&&(R.w!==m.stageW||R.h!==m.stageH)){R.w=m.stageW;R.h=m.stageH;R.aspect=R.w/R.h;layout()}objs=m.objs||[];redraw();updateNativeBackground();if(replayShowing){liveObject=null;replayShowing=false;replayApproach=null;cursors.delete("replay")}drawLive()}
   else if(m.t==="bg"){const img=new Image();img.onload=()=>{bg=img;bgBoard=m.board||"pdf";bgPage=m.page||0;R.w=m.w||R.w;R.h=m.h||R.h;R.aspect=R.w/R.h;layout();updateNativeBackground()};img.src=m.dataURL}
   else if(m.t==="timer"){timerState=m;timerRecvAt=performance.now();renderTimer()}
+  else if(m.t==="webOp")applyWebOp(m);
   else if(m.t==="deck")receiveDeck(m);
   else if(m.t==="pdfSource")receivePdfChunk(m);
   else if(m.t==="img"&&m.audience==="public"){const img=new Image();if(/^data:image\/gif/i.test(m.dataURL)){img.alt="";document.getElementById("gifPlayers").appendChild(img)}img.onload=redraw;img.src=m.dataURL;images.set(m.id,img)}
