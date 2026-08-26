@@ -56,6 +56,37 @@
   #bar.hidden { display: none; }
   #bar button { background: #333; color: #eee; border: 0; border-radius: 6px; padding: 5px 9px;
     cursor: pointer; font-size: 12px; }
+
+  /* ---- ブラウザモード ----
+     資料の代わりにWebページ（iframe）を敷き、その上へ既存の注釈キャンバスを重ねる。
+     iframeは常に 1280x720 の仮想画面で描かせ、CSSのscaleで枠へ合わせる。
+     プレゼン画面とdisplayで実ピクセル数が違ってもレスポンシブの段組みが揃い、
+     0〜1の注釈座標が両画面で同じ場所を指す。 */
+  #webFrames { position: absolute; inset: 0; display: none; overflow: hidden; background: #fff; }
+  #wrap.webMode #webFrames { display: block; }
+  #webFrames iframe { position: absolute; left: 0; top: 0; width: 1280px; height: 720px;
+    border: 0; display: none; background: #fff; transform-origin: 0 0; }
+  #webFrames iframe.active { display: block; }
+  /* ページ操作モード：キャンバスを素通しにしてiframeを直接触れるようにする */
+  #wrap.webBrowsing #pdfCanvas { pointer-events: none; }
+  #wrap.webBrowsing { cursor: auto; }
+  #webBar { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 45;
+    display: none; gap: 6px; align-items: center; background: var(--ui-bg); border-radius: 10px;
+    padding: 6px 10px; font-size: 12px; max-width: calc(100vw - 24px); backdrop-filter: blur(6px);
+    white-space: nowrap; user-select: none; }
+  #webBar.show { display: flex; }
+  #webTabs { display: flex; gap: 4px; overflow-x: auto; max-width: 44vw; }
+  #webTabs .webTab { display: flex; align-items: center; gap: 6px; background: #333; color: #ddd;
+    border: 0; border-radius: 6px; padding: 4px 8px; font-size: 12px; cursor: pointer; white-space: nowrap; }
+  #webTabs .webTab.on { background: #2b6cb0; color: #fff; }
+  #webTabs .webTab .x { color: #aaa; padding: 0 2px; }
+  #webTabs .webTab .x:hover { color: #fff; }
+  #webBar input { width: 300px; background: #222; color: #eee; border: 1px solid #555;
+    border-radius: 6px; padding: 4px 8px; font-size: 12px; }
+  #webBar button { background: #333; color: #eee; border: 0; border-radius: 6px; padding: 4px 9px;
+    cursor: pointer; font-size: 12px; }
+  #webBar button:hover { background: #444; }
+  #webBar button.on { background: #16a34a; }
   #bar button:hover { background: #444; }
   #bar button.on { background: #2b6cb0; }
   #pageInfo { min-width: 82px; text-align: center; font-variant-numeric: tabular-nums; }
@@ -163,6 +194,7 @@
 
 <div id="stage">
   <div id="wrap">
+    <div id="webFrames"></div>
     <canvas id="pdfCanvas"></canvas>
     <canvas id="inkCanvas"></canvas>
     <canvas id="selectCanvas"></canvas>
@@ -197,6 +229,7 @@
   <button id="btnPages" data-tip="ページ一覧・白板の差込み／削除／並べ替え">一覧</button>
   <div class="sep"></div>
   <button id="btnWb" data-tip="ホワイトボード  ·  W">白板</button>
+  <button id="btnWeb" data-tip="ブラウザモード：Webページを表示して書き込み（ページ移動で書き込みは消えます）">ブラウザ</button>
   <div class="sep"></div>
   <button id="btnLaser" data-tip="1：ポインターモード">1 ポインター</button>
   <button id="btnDraw" data-tip="2：描画モード">2 描画</button>
@@ -243,6 +276,15 @@
     <canvas id="nextPeekCanvas" width="208" height="117"></canvas>
     <span id="nextPeekLabel">次</span>
   </div>
+</div>
+
+<div id="webBar">
+  <div id="webTabs"></div>
+  <button id="webAddTab" data-tip="新しいタブ（▶や＋頁でも追加できます）">＋</button>
+  <input id="webUrl" type="text" placeholder="https:// アドレスを入力してEnter" spellcheck="false">
+  <button id="webGo" data-tip="入力したアドレスを開く（受講者画面にも同じページが出ます）">開く</button>
+  <button id="webReloadBtn" data-tip="このタブを読み直す。ページ内を操作してずれた時の合わせ直しにも使う">↻</button>
+  <button id="webBrowseTog" data-tip="ONの間はWebページを直接操作（スクロール・クリック）。ページ内の操作は受講者画面には映りません">🖱 ページ操作</button>
 </div>
 
 <div id="timerPop">
@@ -302,6 +344,7 @@
         <tr><td>ダブルクリック</td><td>その場の文字を編集</td></tr>
         <tr><td><kbd>L</kbd> / <b>常時表示</b></td><td>ポインターを自動で消さず出したままにする</td></tr>
         <tr><td><kbd>W</kbd></td><td>ホワイトボード</td></tr>
+        <tr><td><b>ブラウザ</b></td><td>Webページを表示して書き込み。タブ切替・URL変更で書き込みは全消去</td></tr>
         <tr><td><kbd>N</kbd></td><td>白板に新しいページ</td></tr>
         <tr><td>ホイール / <kbd>←</kbd><kbd>→</kbd></td><td>ページ送り</td></tr>
         <tr><td><kbd>F</kbd> / <kbd>F11</kbd></td><td>全画面</td></tr>
@@ -347,7 +390,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0825-b";
+  const BUILD = "0826-a";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -372,9 +415,13 @@ const S = {
   pdfSources: [],             // [{id,name,bytes,doc}]
   pdfOrder: [],               // [{id,sourceId,sourcePage}]
   sorterSelectedId: null,
-  mode: "pdf",                 // "pdf" | "wb" | "bb"
+  mode: "pdf",                 // "pdf" | "wb" | "bb" | "web"
   wbPage: 1, wbPages: 1,
   bbPage: 1, bbPages: 1,
+  /* ブラウザモード。タブのURL一覧だけが状態で、書き込みはページ移動のたびに全消去する。
+     navはタブ内での読み直し回数。増えるとdisplay側も同じタブを読み直す。 */
+  webTabs: [],                 // [{id, url, nav}]
+  webActive: null, webBrowse: false,
   layers: {},                  // キー -> オブジェクト配列
   draftLayers: {},             // 保存済み下書き。Windowsには描かずiPadだけへ送る
   memoLayers: {},              // iPad専用メモ。上矢印でもWindowsへ送出できない
@@ -438,6 +485,7 @@ function recoveryState() {
     version: 1, savedAt: Date.now(), hasPdf: !!S.pdfBytes, pdfName: S.pdfName,
     mode: S.mode, pdfPage: S.pdfPage, pdfPages: S.pdfPages,
     wbPage: S.wbPage, wbPages: S.wbPages, bbPage: S.bbPage, bbPages: S.bbPages,
+    webTabs: S.webTabs.map(t => ({ id: t.id, url: t.url })), webActive: S.webActive,
     layers: cloneJSON(S.layers), draftLayers: cloneJSON(S.draftLayers), memoLayers: cloneJSON(S.memoLayers),
     color: S.color, width: S.width, textSize: S.textSize,
     tool: S.sendMode ? "send" : S.shadowMode ? "shadow" : S.draftMode ? "draftMode" : S.editMode ? "edit" : S.textMode ? "text" : S.laserMode ? "laser" : "draw",
@@ -501,7 +549,14 @@ async function restoreRecoverySnapshot() {
     S.pdfPage = Math.max(1, Math.min(saved.pdfPage || 1, S.pdfPages || 1));
     S.wbPage = Math.max(1, Math.min(saved.wbPage || 1, S.wbPages));
     S.bbPage = Math.max(1, Math.min(saved.bbPage || 1, S.bbPages));
-    S.mode = saved.mode === "wb" ? "wb" : (saved.mode === "bb" ? "bb" : (S.doc ? "pdf" : "wb"));
+    /* ブラウザモードのタブ一覧（用意したURL）は復元する。書き込みは復元しない
+       （再読込＝ページ移動なのでリセットの約束どおり消える） */
+    S.webTabs = (saved.webTabs || []).map(t => ({ id: t.id || newWebTabId(), url: t.url || "", nav: 0 }));
+    S.webActive = S.webTabs.some(t => t.id === saved.webActive) ? saved.webActive : (S.webTabs[0]?.id || null);
+    webResetInk();
+    S.mode = saved.mode === "wb" ? "wb" : saved.mode === "bb" ? "bb"
+      : (saved.mode === "web" && S.webTabs.length) ? "web" : (S.doc ? "pdf" : "wb");
+    updateWebBar();
     S.color = COLORS.includes(saved.color) ? saved.color : COLORS[0];
     S.width = Math.min(30, Math.max(1, saved.width || 4));
     S.textSize = Math.min(200, Math.max(8, saved.textSize || 28));
@@ -682,9 +737,17 @@ const currentPdfSource = () => {
   const item = currentPdfItem();
   return item ? S.pdfSources.find(s => s.id === item.sourceId) || null : null;
 };
-const curPage  = () => S.mode === "pdf" ? S.pdfPage  : S.mode === "wb" ? S.wbPage  : S.bbPage;
-const curTotal = () => S.mode === "pdf" ? (S.pdfOrder.length || S.pdfPages) : S.mode === "wb" ? S.wbPages : S.bbPages;
-const layerKey = () => S.mode === "pdf" ? `pdf:${currentPdfItem()?.id || S.pdfPage}` : `${S.mode}:${curPage()}`;
+const curPage  = () => S.mode === "pdf" ? S.pdfPage
+  : S.mode === "wb" ? S.wbPage
+  : S.mode === "web" ? Math.max(1, S.webTabs.findIndex(t => t.id === S.webActive) + 1)
+  : S.bbPage;
+const curTotal = () => S.mode === "pdf" ? (S.pdfOrder.length || S.pdfPages)
+  : S.mode === "wb" ? S.wbPages
+  : S.mode === "web" ? Math.max(1, S.webTabs.length)
+  : S.bbPages;
+const layerKey = () => S.mode === "pdf" ? `pdf:${currentPdfItem()?.id || S.pdfPage}`
+  : S.mode === "web" ? `web:${S.webActive}`
+  : `${S.mode}:${curPage()}`;
 const objs = () => (S.layers[layerKey()] ||= []);
 const draftObjs = () => S.draftLayers[layerKey()] || [];
 const memoObjs = () => S.memoLayers[layerKey()] || [];
@@ -863,6 +926,8 @@ function broadcastState() {
       objs: live.filter(o => !o.shadow), drafts: draftObjs(),
       memos: [...memoObjs().map(o => ({ ...o, _editLayer:"memo" })), ...live.filter(o => o.shadow).map(o => ({ ...o, _editLayer:"live" }))],
       stageW: S.w, stageH: S.h, build: BUILD,
+      /* ブラウザモード：displayは同じタブ構成のiframeを開く。undefinedならJSONから消える */
+      web: S.mode === "web" ? { tabs: S.webTabs.map(t => ({ id: t.id, url: t.url, nav: t.nav || 0 })), active: S.webActive } : undefined,
       pid: PID, born: BORN,
     }));
     syncDisplayPdf();
@@ -875,6 +940,7 @@ function broadcastState() {
 let bgDebounce = null, bgPending = null;
 function broadcastBG() {
   if (passive || !ws || ws.readyState !== 1 || !S.w) return;
+  if (S.mode === "web") return;   // ブラウザモードの背景はiframe。PNGでは撮れないし送らない
   // 再描画中はキャンバスが消去済みで真っ白。描き終わりに render() が改めて呼ぶので今は撮らない
   if (rendering) return;
   const snap = document.createElement("canvas");
@@ -1133,12 +1199,17 @@ function barReserve() {
   if (bar.classList.contains("hidden")) return 0;
   return bar.offsetHeight + 24;      // bottom:14px ＋ スライドとのすき間10px
 }
-function applyBarReserve() { stage.style.paddingBottom = barReserve() + "px"; }
+/* ブラウザモード中は上部のタブバーぶんも空ける */
+function webBarReserve() { return S.mode === "web" ? ($("webBar").offsetHeight || 40) + 12 : 0; }
+function applyBarReserve() {
+  stage.style.paddingBottom = barReserve() + "px";
+  stage.style.paddingTop = webBarReserve() + "px";
+}
 
 async function layout() {
   applyBarReserve();
   const availW = Math.max(320, innerWidth - 40);
-  const availH = Math.max(180, innerHeight - 40 - barReserve());
+  const availH = Math.max(180, innerHeight - 40 - barReserve() - webBarReserve());
   const source = S.mode === "pdf" ? currentPdfSource() : null;
   if (source?.doc && S.mode === "pdf") {
     const page = await source.doc.getPage(currentPdfItem().sourcePage);
@@ -1167,6 +1238,7 @@ function sizeCanvases(w, h) {
 }
 
 async function paintBackground(ctx, w, h) {
+  if (S.mode === "web") { ctx.clearRect(0, 0, w, h); return; }   // 透明にして下のiframeを見せる
   if (S.mode === "wb") { ctx.fillStyle = "#fff";     ctx.fillRect(0, 0, w, h); return; }
   if (S.mode === "bb") { ctx.fillStyle = "#101014";  ctx.fillRect(0, 0, w, h); return; }
   const source = currentPdfSource();
@@ -2102,8 +2174,9 @@ wrap.addEventListener("pointerleave", e => {
 const MODE_CYCLE = ["laser", "draw", "edit", "text", "send"];
 function curModeName() { return S.sendMode ? "send" : S.editMode ? "edit" : S.textMode ? "text" : S.laserMode ? "laser" : "draw"; }
 function cycleMode(dir) {
-  const idx = (MODE_CYCLE.indexOf(curModeName()) + dir + MODE_CYCLE.length) % MODE_CYCLE.length;
-  const next = MODE_CYCLE[idx];
+  const cycle = S.mode === "web" ? ["laser", "draw", "text"] : MODE_CYCLE;   // webでは編集・送りを飛ばす
+  const idx = (Math.max(0, cycle.indexOf(curModeName())) + dir + cycle.length) % cycle.length;
+  const next = cycle[idx];
   if (next === "draw")  { setDrawMode(); toast("2 描画モード"); }
   if (next === "edit")  { setEditMode(true); toast("3 編集モード"); }
   if (next === "text")  { setTextMode(true); toast("4 テキストモード"); }
@@ -2123,6 +2196,9 @@ wrap.addEventListener("wheel", e => {
   if (e.altKey)   { S.textMode ? changeTextSize(-dir * 2) : setWidth(S.width - dir); return; }
   if (e.ctrlKey)  { cycleMode(dir); return; }
   if (e.shiftKey) { cycleColor(dir); return; }
+  /* ブラウザモードではホイールでタブを切り替えない。書き込みが消える操作なので、
+     ページをスクロールするつもりの誤操作で失わないようにする（タブ切替は◀▶かタブクリック） */
+  if (S.mode === "web") return;
   const now = performance.now();
   if (now < wheelLock) return;
   wheelLock = now + 90;
@@ -2218,6 +2294,7 @@ function collectPackLayers() {
   const liveLayers = {}, draftLayers = {}, memoLayers = {};
   const keys = new Set([...Object.keys(S.layers), ...Object.keys(S.draftLayers), ...Object.keys(S.memoLayers)]);
   for (const key of keys) {
+    if (key.startsWith("web:")) continue;   // ブラウザモードの書き込みは使い捨て。セットに残さない
     const live = S.layers[key] || [];
     liveLayers[key] = live.filter(o => !o.shadow)
       .map(o => { const c = cloneJSON(o); delete c.shadow; return c; });
@@ -2733,6 +2810,11 @@ wrap.addEventListener("dblclick", e => {
 
 /* ---------- ページ / モード ---------- */
 async function goPage(n) {
+  if (S.mode === "web") {                    // ブラウザモードのページ送り＝タブ切替
+    const tab = S.webTabs[Math.max(1, Math.min(n, S.webTabs.length)) - 1];
+    if (tab) await setWebActiveTab(tab.id);
+    return;
+  }
   const total = curTotal();
   if (S.mode === "pdf" && !S.doc) return;
   if (n > total) {
@@ -2747,6 +2829,7 @@ async function goPage(n) {
 }
 
 async function addPage() {
+  if (S.mode === "web") return addWebTab();
   if (S.mode === "pdf") return toast("PDFにはページを追加できません");
   commitText();
   if (S.mode === "wb") { S.wbPages++; S.wbPage = S.wbPages; }
@@ -2755,13 +2838,163 @@ async function addPage() {
   toast(`新しいページ（${curPage()} / ${curTotal()}）`);
 }
 
+/* ---------- ブラウザモード ----------
+   Webページをiframeで敷き、その上へ通常の注釈（ポインター・描画・テキスト）を重ねる。
+   状態はタブのURL一覧と現在タブだけ。stateに載せてdisplayへ送り、display側も
+   同じURLをiframeで開く。書き込みはタブ切替・URL変更・読み直しのたびに全消去し、
+   下書き・シャドウ・編集・送りはこのモードでは使わない。
+
+   制約（設計書39章）:
+   ・X-Frame-Options等で埋め込みを拒否するサイトは表示できない
+   ・ページ内のスクロール・クリックは受講者画面に同期されない（URL単位の同期のみ）
+   ・iframeは両画面とも1280x720の仮想画面で描かせ、scaleで枠に合わせて段組みを揃える */
+const WEB_VIEW_W = 1280, WEB_VIEW_H = 720;
+let webTabSeq = 0;
+const newWebTabId = () => "wt" + Date.now().toString(36) + (++webTabSeq);
+const activeWebTab = () => S.webTabs.find(t => t.id === S.webActive) || null;
+function normalizeWebUrl(raw) {
+  const s = (raw || "").trim();
+  if (!s) return "";
+  return /^[a-z][a-z0-9+.-]*:/i.test(s) ? s : "https://" + s;
+}
+
+/* ページ移動＝リセット。ブラウザモードの書き込みは残さない約束なので、
+   タブ切替・URL変更・読み直し・モード離脱のすべてでここを通す */
+function webResetInk() {
+  for (const store of [S.layers, S.draftLayers, S.memoLayers])
+    for (const key of Object.keys(store)) if (key.startsWith("web:")) delete store[key];
+  S.undo = S.undo.filter(u => !u.key.startsWith("web:"));
+  S.selectedObjects = []; S.selectedImage = null; S.selectedShadow = null;
+}
+
+function syncWebFrames() {
+  const box = $("webFrames");
+  const ids = new Set(S.webTabs.map(t => t.id));
+  for (const f of [...box.children]) if (!ids.has(f.dataset.tabId)) f.remove();
+  const scale = (S.w || WEB_VIEW_W) / WEB_VIEW_W;
+  for (const tab of S.webTabs) {
+    let f = box.querySelector(`iframe[data-tab-id="${tab.id}"]`);
+    if (!f) {
+      f = document.createElement("iframe");
+      f.dataset.tabId = tab.id;
+      f.setAttribute("allow", "fullscreen");
+      box.appendChild(f);
+    }
+    const stamp = `${tab.nav || 0}\n${tab.url || ""}`;
+    if (f.dataset.stamp !== stamp) { f.dataset.stamp = stamp; f.src = tab.url || "about:blank"; }
+    f.style.transform = `scale(${scale})`;
+    f.classList.toggle("active", tab.id === S.webActive);
+  }
+}
+
+function updateWebBar() {
+  const on = S.mode === "web";
+  $("webBar").classList.toggle("show", on);
+  wrap.classList.toggle("webMode", on);
+  wrap.classList.toggle("webBrowsing", on && S.webBrowse);
+  syncWebFrames();
+  if (!on) return;
+  const tabsBox = $("webTabs");
+  tabsBox.innerHTML = "";
+  S.webTabs.forEach((tab, i) => {
+    const b = document.createElement("button");
+    b.className = "webTab" + (tab.id === S.webActive ? " on" : "");
+    let label = "新しいタブ";
+    if (tab.url) { try { label = new URL(tab.url).hostname || tab.url; } catch (_) { label = tab.url; } }
+    b.title = tab.url || "空のタブ";
+    const name = document.createElement("span");
+    name.textContent = `${i + 1}: ${label}`;
+    const x = document.createElement("span");
+    x.className = "x"; x.textContent = "×"; x.title = "タブを閉じる";
+    x.onclick = e => { e.stopPropagation(); closeWebTab(tab.id); };
+    b.onclick = () => setWebActiveTab(tab.id);
+    b.append(name, x);
+    tabsBox.appendChild(b);
+  });
+  const input = $("webUrl");
+  if (document.activeElement !== input) input.value = activeWebTab()?.url || "";
+  $("webBrowseTog").classList.toggle("on", S.webBrowse);
+  $("webBrowseTog").textContent = S.webBrowse ? "🖱 ページ操作中" : "🖱 ページ操作";
+}
+
+/* タブ・URLが変わった後の共通処理。書き込みを消してから両画面へ反映する */
+async function webChanged(reset = true) {
+  if (reset) webResetInk();
+  updateWebBar();
+  await render();
+}
+async function setWebActiveTab(id) {
+  if (S.webActive === id || !S.webTabs.some(t => t.id === id)) return;
+  commitText();
+  S.webActive = id;
+  await webChanged();
+}
+async function addWebTab(url = "") {
+  commitText();
+  const tab = { id: newWebTabId(), url: normalizeWebUrl(url), nav: 0 };
+  S.webTabs.push(tab);
+  S.webActive = tab.id;
+  await webChanged();
+  if (!tab.url) $("webUrl").focus();
+}
+async function closeWebTab(id) {
+  const i = S.webTabs.findIndex(t => t.id === id);
+  if (i < 0) return;
+  const wasActive = S.webActive === id;
+  S.webTabs.splice(i, 1);
+  delete S.layers[`web:${id}`];
+  if (!S.webTabs.length) { webResetInk(); return setMode(S.doc ? "pdf" : "wb"); }
+  if (wasActive) S.webActive = S.webTabs[Math.max(0, i - 1)].id;
+  await webChanged(wasActive);
+}
+async function webNavigate(raw) {
+  const url = normalizeWebUrl(raw);
+  if (!url) return;
+  commitText();
+  const tab = activeWebTab();
+  if (!tab) return addWebTab(url);
+  tab.url = url; tab.nav = (tab.nav || 0) + 1;
+  await webChanged();
+}
+async function webReload() {
+  const tab = activeWebTab();
+  if (!tab || !tab.url) return;
+  commitText();
+  tab.nav = (tab.nav || 0) + 1;
+  await webChanged();
+  toast("読み直しました（受講者画面も読み直します）");
+}
+function setWebBrowse(on) {
+  S.webBrowse = on;
+  updateWebBar();
+  toast(on ? "ページ操作モード：スクロール・クリックはこの画面だけ。受講者画面には映りません"
+           : "書き込みモードに戻りました");
+}
+
 async function setMode(m) {
   if (S.mode === m) m = "pdf";
-  if (m === "pdf" && !S.doc) return toast("PDFが読み込まれていません");
+  if (m === "pdf" && !S.doc) {
+    if (S.mode === "web") m = "wb";        // ブラウザモードからの戻り先が無い時は白板へ
+    else return toast("PDFが読み込まれていません");
+  }
   commitText();
+  if (S.mode === "web" && m !== "web") { webResetInk(); S.webBrowse = false; }
+  if (m === "web") {
+    /* 下書き・シャドウ・編集・送りはブラウザモードでは使わない */
+    disableSendMode();
+    S.sendMode = false; S.editMode = false; S.shadowMode = false; S.draftMode = false;
+    S.selectedObjects = []; S.selectedImage = null; S.selectedShadow = null;
+    wrap.classList.remove("editing");
+    wrap.classList.toggle("drawing", !S.textMode && !S.laserMode);
+    if (!S.webTabs.length) S.webTabs.push({ id: newWebTabId(), url: "", nav: 0 });
+    if (!activeWebTab()) S.webActive = S.webTabs[0].id;
+  }
   S.mode = m;
+  updateWebBar();
   await render();
-  toast(m === "wb" ? "ホワイトボード" : m === "bb" ? "黒板" : "PDF");
+  toast(m === "wb" ? "ホワイトボード" : m === "bb" ? "黒板"
+      : m === "web" ? "ブラウザモード（タブ切替・URL変更で書き込みは消えます）" : "PDF");
+  if (m === "web" && !activeWebTab()?.url) $("webUrl").focus();
 }
 
 function clearPage() {
@@ -2786,6 +3019,7 @@ function drawPublicInkForExport(ctx, { draftsInColor = false } = {}) {
   ctx.restore();
 }
 async function savePNG() {
+  if (S.mode === "web") return toast("ブラウザモードではPNG保存できません（Webページは取り込めません）");
   commitText();
   const out = document.createElement("canvas");
   out.width = pdfC.width; out.height = pdfC.height;
@@ -2847,6 +3081,7 @@ function buildPdfFromJpegPages(pages) {
 
 let savingAll = false;
 async function saveAllPDF() {
+  if (S.mode === "web") return toast("ブラウザモードでは一括PDFを使えません");
   if (savingAll) return;
   savingAll = true;
   commitText();
@@ -2938,6 +3173,7 @@ function setDrawMode() {
 }
 
 function setSendMode(on) {
+  if (on && S.mode === "web") return toast("ブラウザモードでは使えません");
   S.sendMode = on;
   if (!on) { S.sendTracing=false; S.sendTraceIds=null; }
   if (on) {
@@ -2966,6 +3202,7 @@ function setPointerHold(on) {
 }
 
 function setEditMode(on) {
+  if (on && S.mode === "web") return toast("ブラウザモードでは使えません");
   commitText(); S.editMode=on; S.shadowMode=false; S.draftMode=false; S.selectedImage=null;
   if(on){disableSendMode();S.textMode=false;S.laserMode=false;toast("編集モード：描画・下書き・シャドウを選択／移動／右下□で拡大縮小");}
   else S.selectedObjects=[];
@@ -2975,6 +3212,7 @@ function setEditMode(on) {
 }
 
 function setShadowMode(on) {
+  if (on && S.mode === "web") return toast("ブラウザモードでは使えません");
   commitText();
   S.shadowMode = on; if (on) S.draftMode = false;
   if (!on) { S.selectedShadow=null; S.shadowTransform=null; }
@@ -3011,6 +3249,7 @@ function removeDraftObject(o) {
   redraw(); broadcastState(); scheduleRecoverySave(); toast("下書きを削除しました");
 }
 function setDraftMode(on) {
+  if (on && S.mode === "web") return toast("ブラウザモードでは使えません");
   commitText();
   S.draftMode = on;
   if (on) {
@@ -3323,6 +3562,7 @@ function peekOverlayInk(canvas, key) {
 }
 
 async function renderNextPeek() {
+  if (S.mode === "web") { peekDrawnKey = null; return; }   // Webページは描けないので下見なし（updateUIで非表示）
   if (S.mode === "pdf" && !S.doc) { peekBox.style.display = "none"; peekDrawnKey = null; return; }
   peekBox.style.display = "";
   const total = curTotal(), next = curPage() + 1;
@@ -3376,12 +3616,20 @@ COLORS.forEach((c, i) => {
 });
 
 function updateUI() {
-  const tag = S.mode === "wb" ? "白板 " : S.mode === "bb" ? "黒板 " : "";
+  const tag = S.mode === "wb" ? "白板 " : S.mode === "bb" ? "黒板 " : S.mode === "web" ? "タブ " : "";
   $("pageInfo").textContent = (S.mode === "pdf" && !S.doc) ? "– / –"
     : `${tag}${curPage()} / ${curTotal()}`;
   $("wNum").textContent = S.width;
   [...swWrap.children].forEach(d => d.classList.toggle("on", d.dataset.c === S.color));
   $("btnWb").classList.toggle("on", S.mode === "wb");
+  $("btnWeb").classList.toggle("on", S.mode === "web");
+  /* ブラウザモードで使わない道具はグレーにする（下書き・シャドウ・編集・送り・PNG/一括PDF） */
+  for (const id of ["btnEdit", "btnSend", "btnShadow", "btnDraftMode", "btnSave", "btnSaveAll"]) {
+    $(id).disabled = S.mode === "web";
+    $(id).style.opacity = S.mode === "web" ? .4 : 1;
+  }
+  $("nextPeek").style.display = S.mode === "web" ? "none" : "";
+  updateWebBar();
   $("btnText").classList.toggle("on", S.textMode);
   $("btnDraw").classList.toggle("on", !S.textMode && !S.editMode && !S.laserMode && !S.shadowMode && !S.draftMode && !S.sendMode);
   $("btnEdit").classList.toggle("on", S.editMode);
@@ -3415,6 +3663,7 @@ async function startNewPresentation() {
   catch (err) { recoveryReady = true; return toast("復元データを消去できませんでした: " + err.message); }
   S.doc = null; S.pdfBytes = null; S.pdfName = "presentation.pdf"; S.pdfPage = 1; S.pdfPages = 0; S.pdfSources = []; S.pdfOrder = [];
   S.mode = "wb"; S.wbPage = S.wbPages = 1; S.bbPage = S.bbPages = 1;
+  S.webTabs = []; S.webActive = null; S.webBrowse = false; $("webFrames").innerHTML = "";
   S.layers = {}; S.draftLayers = {}; S.memoLayers = {}; S.undo = [];
   S.selectedObjects = []; S.selectedImage = null; S.selectedShadow = null; S.objectClipboard = [];
   S.objectTransform = S.imageTransform = S.shadowTransform = null;
@@ -3456,6 +3705,16 @@ $("next").onclick = () => goPage(curPage() + 1);
 $("btnAdd").onclick = addPage;
 $("btnPages").onclick = openSorter;
 $("btnWb").onclick = () => setMode("wb");
+$("btnWeb").onclick = () => setMode("web");
+$("webAddTab").onclick = () => addWebTab();
+$("webGo").onclick = () => webNavigate($("webUrl").value);
+$("webUrl").addEventListener("keydown", e => {
+  e.stopPropagation();                          // 入力中の文字をショートカットに拾わせない
+  if (e.key === "Enter") { webNavigate(e.target.value); e.target.blur(); }
+  if (e.key === "Escape") e.target.blur();
+});
+$("webReloadBtn").onclick = webReload;
+$("webBrowseTog").onclick = () => setWebBrowse(!S.webBrowse);
 $("thin").onclick = () => setWidth(S.width - 1);
 $("thick").onclick = () => setWidth(S.width + 1);
 $("btnDraw").onclick = setDrawMode;
@@ -3672,6 +3931,7 @@ toast("この画面のバージョン: " + BUILD);
 /* ---------- キーボード ---------- */
 addEventListener("keydown", e => {
   if (e.target === textbox) return;
+  if (e.target instanceof HTMLInputElement) return;   // URL欄などの入力中はショートカットを効かせない
   // Alt単独でブラウザーのメニューへフォーカスが移り、keyupを失うのを防ぐ
   if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) e.preventDefault();
   if (e.key === "Tab") { S.tab = true; e.preventDefault(); return; }
@@ -3702,6 +3962,7 @@ addEventListener("keydown", e => {
     case "Escape":
       if ($("sorter").classList.contains("show")) return closeSorter();
       if ($("help").classList.contains("show")) return $("help").classList.remove("show");
+      if (S.webBrowse) return setWebBrowse(false);
       if (S.textMode) return setTextMode(false);
       if (document.fullscreenElement) document.exitFullscreen();
       return;

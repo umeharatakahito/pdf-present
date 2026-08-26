@@ -12,6 +12,13 @@
   #status{position:fixed;right:12px;bottom:10px;color:#aaa;background:#18181ccc;border-radius:14px;
     padding:5px 10px;font:12px system-ui;opacity:.85;transition:opacity .3s}
   #status.ok{opacity:0}
+  /* ブラウザモード。iframeを注釈キャンバスの下へ敷く。プレゼン画面と同じ1280x720の
+     仮想画面で描かせ、scaleで枠に合わせる（段組みを揃えて注釈座標をずらさないため） */
+  #webFrames{position:absolute;inset:0;display:none;overflow:hidden;background:#fff}
+  #webFrames.show{display:block}
+  #webFrames iframe{position:absolute;left:0;top:0;width:1280px;height:720px;border:0;display:none;
+    background:#fff;transform-origin:0 0}
+  #webFrames iframe.active{display:block}
   #gifPlayers{position:fixed;width:1px;height:1px;overflow:hidden;left:-2px;top:-2px;opacity:0;pointer-events:none}
   /* プレゼン画面と同じ発表タイマー。位置・残り時間は {t:"timer"} で毎秒届く値をそのまま描く */
   #timerBox{position:absolute;display:none;flex-direction:column;align-items:center;gap:4px;
@@ -22,14 +29,14 @@
 </style>
 </head>
 <body>
-<div id="wrap"><div id="surface"><canvas id="base"></canvas><canvas id="live"></canvas><canvas id="cursor"></canvas><div id="timerBox"><canvas id="timerFace"></canvas><div class="digits" id="timerDigits">0:00</div></div></div></div>
+<div id="wrap"><div id="surface"><div id="webFrames"></div><canvas id="base"></canvas><canvas id="live"></canvas><canvas id="cursor"></canvas><div id="timerBox"><canvas id="timerFace"></canvas><div class="digits" id="timerDigits">0:00</div></div></div></div>
 <div id="gifPlayers" aria-hidden="true"></div>
 <div id="status">接続中…</div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
 (() => {
 "use strict";
-const BUILD="0824-a";
+const BUILD="0826-a";
 const surface=document.getElementById("surface"), base=document.getElementById("base"), live=document.getElementById("live"), cursor=document.getElementById("cursor");
 const bctx=base.getContext("2d"), lctx=live.getContext("2d"), cctx=cursor.getContext("2d"), status=document.getElementById("status");
 let R={w:1280,h:720,aspect:16/9}, bg=null, objs=[], images=new Map(), mode="draw", sendMode=false, pointerHold=false, pointerWidth=4, viewKey="";
@@ -47,6 +54,7 @@ function layout(){
   if(h>ah){h=ah;w=h*R.aspect}
   surface.style.width=w+"px";surface.style.height=h+"px";
   for(const cv of [base,live,cursor]){cv.width=Math.max(1,Math.round(w*devicePixelRatio));cv.height=Math.max(1,Math.round(h*devicePixelRatio));cv.style.width=w+"px";cv.style.height=h+"px";const x=cv.getContext("2d");x.setTransform(devicePixelRatio*w/R.w,0,0,devicePixelRatio*h/R.h,0,0)}
+  scaleWebFrames();
   redraw();
 }
 addEventListener("resize",()=>{layout();updateNativeBackground()});
@@ -69,9 +77,37 @@ function drawObject(ctx,o){
 }
 function redraw(){
   bctx.save();bctx.setTransform(1,0,0,1,0,0);bctx.clearRect(0,0,base.width,base.height);bctx.restore();
-  const backdrop=nativeBg||bg;
-  if(backdrop)bctx.drawImage(backdrop,0,0,R.w,R.h);else{bctx.fillStyle="#fff";bctx.fillRect(0,0,R.w,R.h)}
+  if(board!=="web"){                       // ブラウザモードは背景を塗らず、下のiframeを見せる
+    const backdrop=nativeBg||bg;
+    if(backdrop)bctx.drawImage(backdrop,0,0,R.w,R.h);else{bctx.fillStyle="#fff";bctx.fillRect(0,0,R.w,R.h)}
+  }
   for(const o of objs)drawObject(bctx,o);
+}
+
+/* ---------- ブラウザモード ----------
+   プレゼン画面の state.web に従って同じタブ構成のiframeを開く。主はあちら。
+   こちらはURLとnav（読み直し回数）が変わった時だけsrcを入れ直す。
+   iframeは1280x720の仮想画面で描かせ、scaleで枠に合わせる（プレゼン画面と同じ決まり）。
+   ページ内のスクロール・クリックは同期されない。 */
+const WEB_VIEW_W=1280;
+const webFrames=document.getElementById("webFrames");
+function scaleWebFrames(){
+  const scale=(surface.clientWidth||WEB_VIEW_W)/WEB_VIEW_W;
+  for(const f of webFrames.children)f.style.transform=`scale(${scale})`;
+}
+function syncWebFrames(web){
+  webFrames.classList.toggle("show",board==="web"&&!!web);
+  if(!web)return;
+  const ids=new Set(web.tabs.map(t=>t.id));
+  for(const f of [...webFrames.children])if(!ids.has(f.dataset.tabId))f.remove();
+  for(const tab of web.tabs){
+    let f=webFrames.querySelector(`iframe[data-tab-id="${tab.id}"]`);
+    if(!f){f=document.createElement("iframe");f.dataset.tabId=tab.id;f.setAttribute("allow","fullscreen");webFrames.appendChild(f)}
+    const stamp=`${tab.nav||0}\n${tab.url||""}`;
+    if(f.dataset.stamp!==stamp){f.dataset.stamp=stamp;f.src=tab.url||"about:blank"}
+    f.classList.toggle("active",tab.id===web.active);
+  }
+  scaleWebFrames();
 }
 setInterval(()=>{if([...images.values()].some(img=>img.src.startsWith("data:image/gif")))redraw()},33);
 function drawLive(){lctx.save();lctx.setTransform(1,0,0,1,0,0);lctx.clearRect(0,0,live.width,live.height);lctx.restore();if(liveObject)drawObject(lctx,liveObject)}
@@ -298,7 +334,7 @@ function onMessage(m){
   /* プレゼン画面が後から開かれた／再読み込みされた場合、こちらが隠れていると生存信号が
      止まっているため相手はdisplayの存在に気づけない。状態が届いたら必ず名乗り直す。 */
   if(m.t==="state")sendDisplayAlive();
-  if(m.t==="state"){const nextKey=`${m.board||"pdf"}:${m.page||1}`;if(viewKey&&nextKey!==viewKey)laserTrails.clear();viewKey=nextKey;document.title=m.hasPdf&&m.pdfName?m.pdfName:(m.board==="wb"?"Whiteboard":"PDF Presenter Display");board=m.board||"pdf";page=m.page||1;stageKnown=stageKnown||!!(m.stageW&&m.stageH);mode=m.mode||mode;sendMode=!!m.sendMode;pointerHold=!!m.pointerHold;pointerWidth=m.width||pointerWidth;if(m.stageW&&m.stageH&&(R.w!==m.stageW||R.h!==m.stageH)){R.w=m.stageW;R.h=m.stageH;R.aspect=R.w/R.h;layout()}objs=m.objs||[];redraw();updateNativeBackground();if(replayShowing){liveObject=null;replayShowing=false;replayApproach=null;cursors.delete("replay")}drawLive()}
+  if(m.t==="state"){const nextKey=`${m.board||"pdf"}:${m.page||1}`;if(viewKey&&nextKey!==viewKey)laserTrails.clear();viewKey=nextKey;document.title=m.board==="web"?"Browser":m.hasPdf&&m.pdfName?m.pdfName:(m.board==="wb"?"Whiteboard":"PDF Presenter Display");board=m.board||"pdf";page=m.page||1;syncWebFrames(m.web);stageKnown=stageKnown||!!(m.stageW&&m.stageH);mode=m.mode||mode;sendMode=!!m.sendMode;pointerHold=!!m.pointerHold;pointerWidth=m.width||pointerWidth;if(m.stageW&&m.stageH&&(R.w!==m.stageW||R.h!==m.stageH)){R.w=m.stageW;R.h=m.stageH;R.aspect=R.w/R.h;layout()}objs=m.objs||[];redraw();updateNativeBackground();if(replayShowing){liveObject=null;replayShowing=false;replayApproach=null;cursors.delete("replay")}drawLive()}
   else if(m.t==="bg"){const img=new Image();img.onload=()=>{bg=img;bgBoard=m.board||"pdf";bgPage=m.page||0;R.w=m.w||R.w;R.h=m.h||R.h;R.aspect=R.w/R.h;layout();updateNativeBackground()};img.src=m.dataURL}
   else if(m.t==="timer"){timerState=m;timerRecvAt=performance.now();renderTimer()}
   else if(m.t==="deck")receiveDeck(m);
