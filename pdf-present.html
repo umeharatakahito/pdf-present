@@ -70,6 +70,10 @@
   /* ページ操作モード：キャンバスを素通しにしてiframeを直接触れるようにする */
   #wrap.webBrowsing #pdfCanvas { pointer-events: none; }
   #wrap.webBrowsing { cursor: auto; }
+  /* ポインターモード×ローカル教材：ページを指しながらそのまま操作できるよう常に素通しにする
+     （カーソル・クリック・スクロールの同期はiframe内のhookWebOpsが担う） */
+  #wrap.webPointing #pdfCanvas { pointer-events: none; }
+  #wrap.webPointing { cursor: auto; }
   #webBar { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 45;
     display: none; gap: 6px; align-items: center; background: var(--ui-bg); border-radius: 10px;
     padding: 6px 10px; font-size: 12px; max-width: calc(100vw - 24px); backdrop-filter: blur(6px);
@@ -391,7 +395,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0826-g";
+  const BUILD = "0831-a";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -2960,8 +2964,22 @@ function webOpTarget(doc, el) {
   }
   return { idx };
 }
+/* ポインターモード中、ローカル教材（同一オリジン）なら注釈キャンバスを素通しにして
+   ページを直接指せる・触れるようにする。カーソル・クリック・スクロールの受講者画面への
+   同期はhookWebOpsがそのまま担うので、「🖱 ページ操作」を往復しなくてよい。
+   外部サイト（クロスオリジン）は素通しにするとマウス位置が拾えず受講者画面の
+   ポインターまで消えてしまうため対象外（従来どおり指すだけ。操作はページ操作ONで）。 */
+function webPointerThrough() {
+  if (S.mode !== "web" || !S.laserMode) return false;
+  const f = $("webFrames").querySelector(`iframe[data-tab-id="${S.webActive}"]`);
+  try { return !!(f && f.contentDocument); } catch (_) { return false; }
+}
+function updateWebPointing() {
+  wrap.classList.toggle("webPointing", webPointerThrough());
+}
 let webCursorSentAt = 0;
 function hookWebOps(f, tabId) {
+  updateWebPointing();   // 同一オリジンかはloadが済むまで分からないため、ここでも判定し直す
   let doc; try { doc = f.contentDocument; } catch (_) { return; }   // 外部サイトは触れない
   if (!doc || !doc.documentElement) return;
   const send = op => { if (!passive && ws && ws.readyState === 1) ws.send(JSON.stringify({ t: "webOp", tab: tabId, ...op })); };
@@ -2993,15 +3011,16 @@ function hookWebOps(f, tabId) {
   };
   doc.addEventListener("input", sendInput, true);
   doc.addEventListener("change", sendInput, true);
-  /* ページ操作中は注釈キャンバスが素通しでマウス位置が送れないため、
-     iframeの中から位置を拾って受講者画面のポインター（赤い点）を動かす */
+  /* ページ操作中・ポインター素通し中は注釈キャンバスがマウス位置を拾えないため、
+     iframeの中から位置を拾って受講者画面のポインター（赤い点）を動かす。
+     ボタンを押したまま動かしている間はポインターモードと同じ軌跡も残す */
   doc.addEventListener("mousemove", e => {
     const now = performance.now();
     if (now - webCursorSentAt < 40 || passive || !ws || ws.readyState !== 1) return;
     webCursorSentAt = now;
     ws.send(JSON.stringify({ t: "cursor", origin: "windows", visible: true,
       x: e.clientX / WEB_VIEW_W, y: e.clientY / WEB_VIEW_H,
-      tool: "laser", color: S.color, width: S.width, dragging: false }));
+      tool: "laser", color: S.color, width: S.width, dragging: e.buttons !== 0 }));
   }, { capture: true, passive: true });
   doc.documentElement.addEventListener("mouseleave", () => {
     if (!passive && ws && ws.readyState === 1)
@@ -3021,7 +3040,15 @@ function hookWebOps(f, tabId) {
   }, true);
   doc.addEventListener("keydown", e => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v")
-      pasteFromClipboardFallback({ imageOnly: true });   // pasteイベントが届かない環境の保険（画像だけ拾う）
+      return pasteFromClipboardFallback({ imageOnly: true });   // pasteイベントが届かない環境の保険（画像だけ拾う）
+    /* ページの中にフォーカスがあってもモード切替キーが効くようにする（1 ポインター・2 描画・4 テキスト）。
+       ページ内の入力欄で数字を打つ時は奪わない */
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
+    if (e.key === "1") setLaserMode(true);
+    else if (e.key === "2") setDrawMode();
+    else if (e.key === "4") setTextMode(true);
   }, true);
 }
 
@@ -3031,6 +3058,7 @@ function updateWebBar() {
   wrap.classList.toggle("webMode", on);
   wrap.classList.toggle("webBrowsing", on && S.webBrowse);
   syncWebFrames();
+  updateWebPointing();   // モード・タブ・URLのどの変化でもここを通る
   if (!on) return;
   const tabsBox = $("webTabs");
   tabsBox.innerHTML = "";
@@ -3350,11 +3378,16 @@ function setSendMode(on) {
 
 function setLaserMode(on) {
   if (on) { disableSendMode(); S.shadowMode = false; S.draftMode = false; S.editMode=false; S.selectedObjects=[]; wrap.classList.remove("editing"); }
+  const was = S.laserMode;
   S.laserMode = on;
   if (on && S.textMode) setTextMode(false);
   wrap.classList.toggle("lasering", on);
   wrap.classList.toggle("drawing", !on && !S.textMode);
   updateUI(); broadcastState();
+  if (on && !was && S.mode === "web") {
+    toast(webPointerThrough() ? "ポインター：ページをそのまま操作できます（受講者画面にも同期）"
+                              : "ポインター：外部サイトは指すだけです（操作は 🖱 ページ操作）");
+  }
 }
 
 /* ポインターは普段、動きが止まると自動で消える。指したまま説明したい時にここをONにすると
