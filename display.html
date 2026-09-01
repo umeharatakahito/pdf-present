@@ -19,6 +19,10 @@
   #webFrames iframe{position:absolute;left:0;top:0;width:1280px;height:720px;border:0;display:none;
     background:#fff;transform-origin:0 0}
   #webFrames iframe.active{display:block}
+  /* 画面共有タブ：届いたJPEGフレームをiframeの代わりに敷く */
+  #webFrames img.capView{position:absolute;left:0;top:0;width:1280px;height:720px;display:none;
+    background:#000;object-fit:contain;transform-origin:0 0}
+  #webFrames img.capView.active{display:block}
   #gifPlayers{position:fixed;width:1px;height:1px;overflow:hidden;left:-2px;top:-2px;opacity:0;pointer-events:none}
   /* プレゼン画面と同じ発表タイマー。位置・残り時間は {t:"timer"} で毎秒届く値をそのまま描く */
   #timerBox{position:absolute;display:none;flex-direction:column;align-items:center;gap:4px;
@@ -36,7 +40,7 @@
 <script>
 (() => {
 "use strict";
-const BUILD="0831-a";
+const BUILD="0901-a";
 const surface=document.getElementById("surface"), base=document.getElementById("base"), live=document.getElementById("live"), cursor=document.getElementById("cursor");
 const bctx=base.getContext("2d"), lctx=live.getContext("2d"), cctx=cursor.getContext("2d"), status=document.getElementById("status");
 let R={w:1280,h:720,aspect:16/9}, bg=null, objs=[], images=new Map(), mode="draw", sendMode=false, pointerHold=false, pointerWidth=4, viewKey="";
@@ -95,17 +99,22 @@ function scaleWebFrames(){
   const scale=(surface.clientWidth||WEB_VIEW_W)/WEB_VIEW_W;
   for(const f of webFrames.children)f.style.transform=`scale(${scale})`;
 }
+const capFrames=new Map();          // 画面共有タブの最新フレーム（tabId -> dataURL）。要素より先に届いても保持する
 function syncWebFrames(web){
   webFrames.classList.toggle("show",board==="web"&&!!web);
   if(!web)return;
   const ids=new Set(web.tabs.map(t=>t.id));
-  for(const f of [...webFrames.children])if(!ids.has(f.dataset.tabId))f.remove();
+  for(const f of [...webFrames.children])if(!ids.has(f.dataset.tabId)){capFrames.delete(f.dataset.tabId);f.remove()}
   for(const tab of web.tabs){
-    let f=webFrames.querySelector(`iframe[data-tab-id="${tab.id}"]`);
-    const stamp=`${tab.nav||0}\n${tab.url||""}`;
+    let f=webFrames.querySelector(`[data-tab-id="${tab.id}"]`);
+    const stamp=tab.cap?"cap":`${tab.nav||0}\n${tab.url||""}`;
     /* URLが変わったら要素ごと作り直す（読み込み拒否で固まったiframeはsrc差し替えでは復帰しない） */
     if(f&&f.dataset.stamp!==stamp){f.remove();f=null}
-    if(!f){f=document.createElement("iframe");f.dataset.tabId=tab.id;f.dataset.stamp=stamp;f.setAttribute("allow","fullscreen");f.src=tab.url||"about:blank";webFrames.appendChild(f)}
+    if(!f){
+      if(tab.cap){f=document.createElement("img");f.className="capView";if(capFrames.has(tab.id))f.src=capFrames.get(tab.id)}
+      else{f=document.createElement("iframe");f.setAttribute("allow","fullscreen");f.src=tab.url||"about:blank"}
+      f.dataset.tabId=tab.id;f.dataset.stamp=stamp;webFrames.appendChild(f)
+    }
     f.classList.toggle("active",tab.id===web.active);
   }
   scaleWebFrames();
@@ -360,6 +369,7 @@ function onMessage(m){
   else if(m.t==="bg"){const img=new Image();img.onload=()=>{bg=img;bgBoard=m.board||"pdf";bgPage=m.page||0;R.w=m.w||R.w;R.h=m.h||R.h;R.aspect=R.w/R.h;layout();updateNativeBackground()};img.src=m.dataURL}
   else if(m.t==="timer"){timerState=m;timerRecvAt=performance.now();renderTimer()}
   else if(m.t==="webOp")applyWebOp(m);
+  else if(m.t==="capFrame"){capFrames.set(m.tab,m.dataURL);const f=webFrames.querySelector(`img[data-tab-id="${m.tab}"]`);if(f)f.src=m.dataURL}
   else if(m.t==="deck")receiveDeck(m);
   else if(m.t==="pdfSource")receivePdfChunk(m);
   else if(m.t==="img"&&m.audience==="public"){const img=new Image();if(/^data:image\/gif/i.test(m.dataURL)){img.alt="";document.getElementById("gifPlayers").appendChild(img)}img.onload=redraw;img.src=m.dataURL;images.set(m.id,img)}

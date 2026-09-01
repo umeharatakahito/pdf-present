@@ -145,11 +145,12 @@ function encodeFrame(str) {
   return Buffer.concat([header, data]);
 }
 
-const DISPLAY_MESSAGES = new Set(["state", "bg", "img", "live", "replayLive", "point", "hover", "hoverEnd", "cursor", "editPreview", "deck", "pdfSource", "timer", "webOp"]);
+const DISPLAY_MESSAGES = new Set(["state", "bg", "img", "live", "replayLive", "point", "hover", "hoverEnd", "cursor", "editPreview", "deck", "pdfSource", "timer", "webOp", "capFrame"]);
 /* 資料そのもの（pdfSource）とページ割当（deck）は顧客画面だけが要る。iPadへ数MB流すと
    ペンの反応が落ちるので中継しない。全文JSON.parseは背景画像で重くなるため、
-   自前の送信は必ず t を先頭に置く決まりを利用して先頭だけを見る。 */
-const DISPLAY_ONLY = ['{"t":"deck"', '{"t":"pdfSource"', '{"t":"webOp"'];
+   自前の送信は必ず t を先頭に置く決まりを利用して先頭だけを見る。
+   capFrame（画面共有のJPEGフレーム）も同じ理由でiPadへは流さない。 */
+const DISPLAY_ONLY = ['{"t":"deck"', '{"t":"pdfSource"', '{"t":"webOp"', '{"t":"capFrame"'];
 function messageForRole(str, role) {
   if (role !== "display") return DISPLAY_ONLY.some(head => str.startsWith(head)) ? null : str;
   let msg;

@@ -67,6 +67,10 @@
   #webFrames iframe { position: absolute; left: 0; top: 0; width: 1280px; height: 720px;
     border: 0; display: none; background: #fff; transform-origin: 0 0; }
   #webFrames iframe.active { display: block; }
+  /* 画面共有タブ：iframeの代わりに取り込んだ映像を敷く。縦横比が違う分は黒帯で収める */
+  #webFrames video { position: absolute; left: 0; top: 0; width: 1280px; height: 720px;
+    display: none; background: #000; object-fit: contain; transform-origin: 0 0; }
+  #webFrames video.active { display: block; }
   /* ページ操作モード：キャンバスを素通しにしてiframeを直接触れるようにする */
   #wrap.webBrowsing #pdfCanvas { pointer-events: none; }
   #wrap.webBrowsing { cursor: auto; }
@@ -289,6 +293,7 @@
   <button id="webGo" data-tip="入力したアドレスを開く（受講者画面にも同じページが出ます）">開く</button>
   <button id="webReloadBtn" data-tip="このタブを読み直す。ページ内を操作してずれた時の合わせ直しにも使う">↻</button>
   <button id="webBrowseTog" data-tip="ONの間はWebページを直接操作（スクロール・クリック）。ページ内の操作は受講者画面には映りません">🖱 ページ操作</button>
+  <button id="webCapBtn" data-tip="別ウィンドウ（本物のChatGPT等）の映像を受講者画面へ流す。埋め込みを拒否するサイトはこちらで見せる">📺 画面共有</button>
 </div>
 
 <div id="timerPop">
@@ -395,7 +400,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0831-a";
+  const BUILD = "0901-a";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -491,7 +496,8 @@ function recoveryState() {
     version: 1, savedAt: Date.now(), hasPdf: !!S.pdfBytes, pdfName: S.pdfName,
     mode: S.mode, pdfPage: S.pdfPage, pdfPages: S.pdfPages,
     wbPage: S.wbPage, wbPages: S.wbPages, bbPage: S.bbPage, bbPages: S.bbPages,
-    webTabs: S.webTabs.map(t => ({ id: t.id, url: t.url, local: t.local || null })), webActive: S.webActive,
+    /* 画面共有タブは復元してもMediaStreamが戻らないため残さない */
+    webTabs: S.webTabs.filter(t => !t.cap).map(t => ({ id: t.id, url: t.url, local: t.local || null })), webActive: S.webActive,
     layers: cloneJSON(S.layers), draftLayers: cloneJSON(S.draftLayers), memoLayers: cloneJSON(S.memoLayers),
     color: S.color, width: S.width, textSize: S.textSize,
     tool: S.sendMode ? "send" : S.shadowMode ? "shadow" : S.draftMode ? "draftMode" : S.editMode ? "edit" : S.textMode ? "text" : S.laserMode ? "laser" : "draw",
@@ -557,7 +563,7 @@ async function restoreRecoverySnapshot() {
     S.bbPage = Math.max(1, Math.min(saved.bbPage || 1, S.bbPages));
     /* ブラウザモードのタブ一覧（用意したURL）は復元する。書き込みは復元しない
        （再読込＝ページ移動なのでリセットの約束どおり消える） */
-    S.webTabs = (saved.webTabs || []).map(t => ({ id: t.id || newWebTabId(), url: t.url || "", local: t.local || null, nav: 0 }));
+    S.webTabs = (saved.webTabs || []).filter(t => !t.cap).map(t => ({ id: t.id || newWebTabId(), url: t.url || "", local: t.local || null, nav: 0 }));
     S.webActive = S.webTabs.some(t => t.id === saved.webActive) ? saved.webActive : (S.webTabs[0]?.id || null);
     webResetInk();
     S.mode = saved.mode === "wb" ? "wb" : saved.mode === "bb" ? "bb"
@@ -933,7 +939,7 @@ function broadcastState() {
       memos: [...memoObjs().map(o => ({ ...o, _editLayer:"memo" })), ...live.filter(o => o.shadow).map(o => ({ ...o, _editLayer:"live" }))],
       stageW: S.w, stageH: S.h, build: BUILD,
       /* ブラウザモード：displayは同じタブ構成のiframeを開く。undefinedならJSONから消える */
-      web: S.mode === "web" ? { tabs: S.webTabs.map(t => ({ id: t.id, url: t.url, nav: t.nav || 0 })), active: S.webActive } : undefined,
+      web: S.mode === "web" ? { tabs: S.webTabs.map(t => ({ id: t.id, url: t.url, nav: t.nav || 0, cap: t.cap || undefined })), active: S.webActive } : undefined,
       pid: PID, born: BORN,
     }));
     syncDisplayPdf();
@@ -1009,6 +1015,7 @@ function updateDisplayWarning() {
 function noteDisplayAlive(msg) {
   const visible = msg.visible !== false;
   if (visible && !displayIsShowing()) displayWarnMuted = false;   // 映り直したら次回また警告できる
+  if (!displayAlives.has(msg.id || "display")) capForce = true;   // 新顔のdisplayへ画面共有の現フレームを送る
   displayAlives.set(msg.id || "display", { at: Date.now(), visible, build: msg.build || "" });
   updateDisplayWarning();
 }
@@ -1025,7 +1032,7 @@ function handleRemoteMessage(msg) {
   }
   if (msg.t === "displayGone") { displayAlives.delete(msg.id || "display"); updateDisplayWarning(); return; }
   if (msg.t === "displayPresence") {
-    if (msg.count > displayCount) displayWarnMuted = false;   // 新しく繋がったら改めて警告できるように
+    if (msg.count > displayCount) { displayWarnMuted = false; capForce = true; }   // 新しく繋がったら改めて警告・画面共有の現フレームも送る
     displayCount = msg.count || 0;
     if (!displayCount) displayAlives.clear();
     updateDisplayWarning();
@@ -2924,24 +2931,88 @@ function syncWebFrames() {
   for (const f of [...box.children]) if (!ids.has(f.dataset.tabId)) f.remove();
   const scale = (S.w || WEB_VIEW_W) / WEB_VIEW_W;
   for (const tab of S.webTabs) {
-    let f = box.querySelector(`iframe[data-tab-id="${tab.id}"]`);
-    const stamp = `${tab.nav || 0}\n${tab.url || ""}`;
+    let f = box.querySelector(`[data-tab-id="${tab.id}"]`);
+    const stamp = tab.cap ? "cap" : `${tab.nav || 0}\n${tab.url || ""}`;
     /* URLが変わったら要素ごと作り直す。読み込みを拒否された（file://等の）iframeは
        エラーページのまま固まり、srcを入れ直しても復帰しないことがあるため */
     if (f && f.dataset.stamp !== stamp) { f.remove(); f = null; }
     if (!f) {
-      f = document.createElement("iframe");
+      if (tab.cap) {
+        /* 画面共有タブはiframeの代わりに取り込んだ映像を敷く（自分用のプレビュー） */
+        f = document.createElement("video");
+        f.muted = true; f.autoplay = true; f.playsInline = true;
+        f.srcObject = capStreams.get(tab.id) || null;
+      } else {
+        f = document.createElement("iframe");
+        f.setAttribute("allow", "fullscreen");
+        f.src = tab.url || "about:blank";
+        f.addEventListener("load", () => hookWebOps(f, tab.id));   // ページが読み込まれるたびに操作の同期を仕込む
+      }
       f.dataset.tabId = tab.id;
       f.dataset.stamp = stamp;
-      f.setAttribute("allow", "fullscreen");
-      f.src = tab.url || "about:blank";
-      f.addEventListener("load", () => hookWebOps(f, tab.id));   // ページが読み込まれるたびに操作の同期を仕込む
       box.appendChild(f);
     }
     f.style.transform = `scale(${scale})`;
     f.classList.toggle("active", tab.id === S.webActive);
   }
 }
+
+/* ---------- 画面共有タブ ----------
+   chatgpt.com 等、iframeへの埋め込みを拒否するサイトを見せるための道。本物のウィンドウを
+   ツールの外で普通に操作し、その映像だけを getDisplayMedia で取り込んで受講者画面へ流す。
+   配信はWebRTCではなく既存WebSocketにJPEGを載せる（{t:"capFrame"}）。前回と同じ絵なら
+   送らないため、チャット画面のような静止が多い内容なら帯域は変化時だけで済む。
+   映像はstateに載らない実体（MediaStream）なので capStreams で別管理し、タブ復元にも残さない。 */
+const capStreams = new Map();                  // tabId -> MediaStream
+let capLastSent = "", capForce = false;        // 送るのはアクティブタブだけなので1本でよい
+const capCanvas = document.createElement("canvas");
+capCanvas.width = WEB_VIEW_W; capCanvas.height = WEB_VIEW_H;
+
+async function startScreenCapture() {
+  if (passive) return;
+  if (!navigator.mediaDevices?.getDisplayMedia)
+    return toast("この環境では画面共有できません（プレゼン画面を http://localhost で開いてください）");
+  let stream;
+  try { stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: false }); }
+  catch (_) { return toast("画面共有を開始しませんでした"); }   // 選択ダイアログのキャンセル等
+  const track = stream.getVideoTracks()[0];
+  commitText();
+  /* track.labelは"screen:0:0"や乱数のような機械語なのでタブ名には使わない */
+  const tab = { id: newWebTabId(), url: "", nav: 0, cap: true };
+  S.webTabs.push(tab);
+  S.webActive = tab.id;
+  capStreams.set(tab.id, stream);
+  /* Chromeの「共有を停止」バーや共有元ウィンドウを閉じた時はタブごと畳む */
+  track.addEventListener("ended", () => closeWebTab(tab.id));
+  await webChanged();
+  toast("画面共有中：映像を受講者画面へ送っています（音声は流れません）");
+}
+function stopCapStream(id) {
+  const st = capStreams.get(id);
+  if (!st) return;
+  for (const tr of st.getTracks()) tr.stop();
+  capStreams.delete(id);
+}
+
+/* アクティブな画面共有タブの映像を250msごとに見て、変わった時だけJPEGで送る。
+   1280x720へ黒帯つきで収める（注釈座標の約束を守るため枠は常に16:9） */
+function pumpCapFrame() {
+  const tab = activeWebTab();
+  if (!tab || !tab.cap || S.mode !== "web" || passive || !ws || ws.readyState !== 1) return;
+  if (ws.bufferedAmount > 1_000_000) return;   // 回線が詰まっている間は次の周回に回す
+  const v = $("webFrames").querySelector(`video[data-tab-id="${tab.id}"]`);
+  if (!v || !v.videoWidth) return;
+  const ctx = capCanvas.getContext("2d");
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, WEB_VIEW_W, WEB_VIEW_H);
+  const k = Math.min(WEB_VIEW_W / v.videoWidth, WEB_VIEW_H / v.videoHeight);
+  const w = v.videoWidth * k, h = v.videoHeight * k;
+  ctx.drawImage(v, (WEB_VIEW_W - w) / 2, (WEB_VIEW_H - h) / 2, w, h);
+  const dataURL = capCanvas.toDataURL("image/jpeg", 0.7);
+  if (!capForce && dataURL === capLastSent) return;
+  capForce = false; capLastSent = dataURL;
+  ws.send(JSON.stringify({ t: "capFrame", tab: tab.id, dataURL }));
+}
+setInterval(pumpCapFrame, 250);
 
 /* ---------- ページ操作の受講者画面への同期 ----------
    ローカル教材（/localshare配信）はプレゼン画面と受講者画面が同一オリジンで同じページを
@@ -3066,7 +3137,8 @@ function updateWebBar() {
     const b = document.createElement("button");
     b.className = "webTab" + (tab.id === S.webActive ? " on" : "");
     let label = "新しいタブ";
-    if (tab.url) {
+    if (tab.cap) label = "📺 画面共有";
+    else if (tab.url) {
       if (tab.url.startsWith("/localshare/")) label = decodeURIComponent(tab.url.split("/").pop());  // ローカルファイル名
       else { try { label = new URL(tab.url).hostname || tab.url; } catch (_) { label = tab.url; } }
     }
@@ -3089,6 +3161,7 @@ function updateWebBar() {
 /* タブ・URLが変わった後の共通処理。書き込みを消してから両画面へ反映する */
 async function webChanged(reset = true) {
   if (reset) webResetInk();
+  capForce = true;               // 画面共有タブへ戻った時などに現フレームを即送り直す
   updateWebBar();
   await render();
 }
@@ -3109,6 +3182,7 @@ async function addWebTab(url = "") {
 async function closeWebTab(id) {
   const i = S.webTabs.findIndex(t => t.id === id);
   if (i < 0) return;
+  stopCapStream(id);                    // 画面共有タブなら取り込みを止める
   const wasActive = S.webActive === id;
   S.webTabs.splice(i, 1);
   delete S.layers[`web:${id}`];
@@ -3132,13 +3206,14 @@ async function webNavigate(raw) {
   if (!url) return;
   commitText();
   const tab = activeWebTab();
-  if (!tab) return addWebTab(url);
+  if (!tab || tab.cap) return addWebTab(url);   // 画面共有タブは上書きせず新しいタブで開く
   tab.url = url; tab.local = isLocalPathInput(input) ? input : null;   // ↻での再登録用に元のパスを覚える
   tab.nav = (tab.nav || 0) + 1;
   await webChanged();
 }
 async function webReload() {
   const tab = activeWebTab();
+  if (tab?.cap) { capForce = true; return toast("画面共有の映像を送り直しました"); }
   if (!tab || !tab.url) return;
   commitText();
   /* ローカルファイルはサーバー再起動で登録が消えるので、読み直しのたびに登録し直す */
@@ -3915,6 +3990,7 @@ async function startNewPresentation() {
   catch (err) { recoveryReady = true; return toast("復元データを消去できませんでした: " + err.message); }
   S.doc = null; S.pdfBytes = null; S.pdfName = "presentation.pdf"; S.pdfPage = 1; S.pdfPages = 0; S.pdfSources = []; S.pdfOrder = [];
   S.mode = "wb"; S.wbPage = S.wbPages = 1; S.bbPage = S.bbPages = 1;
+  for (const id of [...capStreams.keys()]) stopCapStream(id);
   S.webTabs = []; S.webActive = null; S.webBrowse = false; S.webReturn = null; $("webFrames").innerHTML = "";
   S.layers = {}; S.draftLayers = {}; S.memoLayers = {}; S.undo = [];
   S.selectedObjects = []; S.selectedImage = null; S.selectedShadow = null; S.objectClipboard = [];
@@ -3971,6 +4047,7 @@ $("webUrl").addEventListener("paste", () => {
 });
 $("webReloadBtn").onclick = webReload;
 $("webBrowseTog").onclick = () => setWebBrowse(!S.webBrowse);
+$("webCapBtn").onclick = startScreenCapture;
 $("thin").onclick = () => setWidth(S.width - 1);
 $("thick").onclick = () => setWidth(S.width + 1);
 $("btnDraw").onclick = setDrawMode;
