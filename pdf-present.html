@@ -97,6 +97,18 @@
   #webBar button.on { background: #16a34a; }
   #bar button:hover { background: #444; }
   #bar button.on { background: #2b6cb0; }
+  /* 「ファイル」「編集」のまとめ枠：押すとボタン上に枠が開き、中にボタンが並ぶ。動作は各ボタンのまま */
+  #bar .dd { position: relative; display: inline-flex; }
+  #bar .ddBtn { background: #3a3a44; }
+  #bar .dd.open .ddBtn { background: #2b6cb0; }
+  #bar .ddBox { display: none; position: absolute; bottom: calc(100% + 10px); left: 0; z-index: 41;
+    background: #22222a; border: 1px solid #5a5a66; border-radius: 10px; padding: 10px 12px;
+    flex-wrap: wrap; gap: 8px; align-items: center; max-width: 440px; width: max-content;
+    box-shadow: 0 10px 28px rgba(0,0,0,.55); }
+  #bar .dd.open .ddBox { display: flex; }
+  #bar .dd.open .ddBtn::before, #bar .dd.open .ddBtn::after { display: none; }   /* 開いている間は枠に重なる吹き出しを出さない */
+  #bar .ddTitle { flex-basis: 100%; font-size: 11px; color: #9a9aa4; }
+  #bar .ddTitle + .ddTitle { margin-top: 4px; }
   #pageInfo { min-width: 82px; text-align: center; font-variant-numeric: tabular-nums; }
   .sw { width: 17px; height: 17px; border-radius: 50%; border: 2px solid #555; cursor: pointer; }
   .sw.on { border-color: #fff; }
@@ -259,18 +271,52 @@
 
 <div id="bar" class="hidden">
   <div id="barRows">
+  <!-- 1段目：画面の切替とパネル、ファイル／編集のまとめ枠 -->
   <div class="barRow">
+  <span id="pageNav" style="display:none">
   <button id="prev" data-tip="前のページ  ·  ← / PgUp / ホイール↑">◀</button>
   <span id="pageInfo" data-tip="先頭 Home / 末尾 End  ·  ホイールでページ送り">– / –</span>
   <button id="next" data-tip="次のページ  ·  → / Space / PgDn / ホイール↓">▶</button>
-  <button id="btnAdd" data-tip="白板に新しいページを追加  ·  N">＋頁</button>
-  <button id="btnInsertPage" data-tip="白板：いまのページの手前に新しい白板を差し込む（確認あり）">頁差込</button>
-  <button id="btnDeletePage" data-tip="白板：いまのページを書込みごと削除（確認あり）">頁削除</button>
+  </span>
   <button id="btnPages" data-tip="ページ一覧・白板の差込み／削除／並べ替え">一覧</button>
-  <div class="sep"></div>
   <button id="btnWb" data-tip="ホワイトボード  ·  W">白板</button>
   <button id="btnWeb" data-tip="ブラウザモード：Webページを表示して書き込み（ページ移動で書き込みは消えます）">ブラウザ</button>
+  <button id="btnNotes" data-tip="原稿パネル：話す原稿を横に表示（受講者画面には出ません）  ·  M">📝 原稿</button>
+  <button id="btnTimer" data-tip="発表タイマーを表示（受講者画面にも同じものが映ります）">⏱ タイマー</button>
   <div class="sep"></div>
+  <span class="dd">
+    <button class="ddBtn" data-tip="保存・書き出し・セットの読み込み">ファイル ▾</button>
+    <div class="ddBox">
+      <span class="ddTitle">ファイル</span>
+      <button id="btnSave" data-tip="この画面をPNG保存  ·  Ctrl+S">PNG</button>
+      <button id="btnSaveAll" data-tip="全ページを1つのPDFにまとめて保存（未送出の下書きも本来の色で入ります）">一括PDF</button>
+      <button id="btnDraftSave" data-tip="PDF・下書き・iPad専用メモ・原稿を1ファイルに保存">セット保存</button>
+      <button id="btnDraftLoad" data-tip="PDFまたはプレゼンセットを開く  ·  Ctrl+O">セットを開く</button>
+      <button id="btnPackAppend" data-tip="現在の資料を残して別のプレゼンセットを追記">セット追記</button>
+    </div>
+  </span>
+  <span class="dd">
+    <button class="ddBtn" data-tip="新規・コピー・貼付・画像、白板のページ操作">編集 ▾</button>
+    <div class="ddBox">
+      <span class="ddTitle">編集</span>
+      <button id="btnNew" data-tip="現在の画面と前回復元データを消去して新規開始">新規</button>
+      <button id="btnCopy" data-tip="編集モード：選択したオブジェクトをコピー　Ctrl+C">コピー</button>
+      <button id="btnPaste" data-tip="編集モード：コピーしたオブジェクトを貼り付け　Ctrl+V">貼付</button>
+      <button id="btnImage" data-tip="画像／GIFファイルを貼り付け">画像/GIF</button>
+      <span class="ddTitle">白板のページ</span>
+      <button id="btnAdd" data-tip="白板に新しいページを追加  ·  N">＋頁</button>
+      <button id="btnInsertPage" data-tip="白板：いまのページの手前に新しい白板を差し込む（確認あり）">頁差込</button>
+      <button id="btnDeletePage" data-tip="白板：いまのページを書込みごと削除（確認あり）">頁削除</button>
+    </div>
+  </span>
+  <div class="sep"></div>
+  <button id="btnHide" data-tip="メニューを隠す  ·  H（Hでまた出ます）">×</button>
+  <span id="remoteDot" data-tip="iPad未接続（server.jsを起動してください）"></span>
+  <button id="btnHelp" data-tip="ショートカット一覧  ·  F1 / ?">?</button>
+  <span id="buildTag" data-tip="この画面の版数。古い画面を掴んでいないかの確認用">-</span>
+  </div>
+  <!-- 2段目：モード -->
+  <div class="barRow">
   <button id="btnLaser" data-tip="1：ポインターモード（灰色の下書きをタップ／なぞりでそのまま送出）">1 ポインター</button>
   <button id="btnDraw" data-tip="2：描画モード">2 描画</button>
   <button id="btnEdit" data-tip="3：編集モード（選択・移動・拡大縮小）">3 編集</button>
@@ -279,40 +325,25 @@
   <div class="sep"></div>
   <button id="btnPointerHold" data-tip="ポインターを時間経過で消さず、出したままにする  ·  L">常時表示</button>
   </div>
+  <!-- 3段目：色・太さ・シャドウ・下書き・戻す・全消去 -->
   <div class="barRow">
-  <div class="sep"></div>
   <span id="swatches" data-tip="Shift+ホイールで切替" style="display:flex;gap:6px"></span>
   <div class="sep"></div>
   <button id="thin" data-tip="細く  ·  Alt+ホイール↓">−</button>
   <span id="wNum">4</span>
   <button id="thick" data-tip="太く  ·  Alt+ホイール↑">＋</button>
   <div class="sep"></div>
+  <button id="btnShadow" data-tip="範囲内をiPad専用メモとして指定  ·  S">シャドウ</button>
+  <button id="btnDraftMode" data-tip="書込みをクリック／範囲指定で下書き（グレー・未送出）に。下書きをクリックで本描画へ戻す  ·  D">下書き</button>
+  <div class="sep"></div>
   <button id="btnUndo" data-tip="元に戻す  ·  Ctrl+Z">戻す</button>
-   <button id="btnClear" data-tip="このページを全消し  ·  E">全消去</button>
-   <button id="btnNew" data-tip="現在の画面と前回復元データを消去して新規開始">新規</button>
-   <button id="btnShadow" data-tip="範囲内をiPad専用メモとして指定  ·  S">シャドウ</button>
-   <button id="btnDraftMode" data-tip="書込みをクリック／範囲指定で下書き（グレー・未送出）に。下書きをクリックで本描画へ戻す  ·  D">下書き</button>
-   <button id="btnCopy" data-tip="編集モード：選択したオブジェクトをコピー　Ctrl+C">コピー</button>
-  <button id="btnPaste" data-tip="編集モード：コピーしたオブジェクトを貼り付け　Ctrl+V">貼付</button>
-  <button id="btnImage" data-tip="画像／GIFファイルを貼り付け">画像/GIF</button>
-  <button id="btnTimer" data-tip="発表タイマーを表示（受講者画面にも同じものが映ります）">⏱ タイマー</button>
-  <button id="btnNotes" data-tip="原稿パネル：話す原稿を横に表示（受講者画面には出ません）  ·  M">📝 原稿</button>
-  <button id="btnSave" data-tip="この画面をPNG保存  ·  Ctrl+S">PNG</button>
-  <button id="btnSaveAll" data-tip="全ページを1つのPDFにまとめて保存（未送出の下書きも本来の色で入ります）">一括PDF</button>
-  <button id="btnDraftSave" data-tip="PDF・下書き・iPad専用メモを1ファイルに保存">セット保存</button>
-  <button id="btnDraftLoad" data-tip="PDFまたはプレゼンセットを開く  ·  Ctrl+O">セットを開く</button>
-  <button id="btnPackAppend" data-tip="現在の資料を残して別のプレゼンセットを追記">セット追記</button>
+  <button id="btnClear" data-tip="このページを全消し  ·  E">全消去</button>
+  </div>
   <input type="file" id="draftFile" accept="application/pdf,.pdf,.presentpack,.pptx,application/json,.json,.present-draft.json" hidden>
   <input type="file" id="appendPackFile" accept=".presentpack" hidden>
   <input type="file" id="pptxFile" accept=".pptx" hidden>
   <input type="file" id="imageFile" accept="image/*,.gif" hidden>
   <input type="file" id="pageFile" accept="application/pdf,.pdf" hidden>
-  <button id="btnHide" data-tip="メニューを隠す  ·  H（Hでまた出ます）">×</button>
-  <div class="sep"></div>
-  <span id="remoteDot" data-tip="iPad未接続（server.jsを起動してください）"></span>
-  <button id="btnHelp" data-tip="ショートカット一覧  ·  F1 / ?">?</button>
-  <span id="buildTag" data-tip="この画面の版数。古い画面を掴んでいないかの確認用">-</span>
-  </div>
   </div>
   <div id="nextPeek" data-tip="PDF中は次のスライド（クリックで送り）。白板・ブラウザ中は戻り先（クリックで戻る）。ドラッグ（右・上で大きく）かホイールで大きさ変更">
     <canvas id="nextPeekCanvas" width="208" height="117"></canvas>
@@ -4486,6 +4517,14 @@ addEventListener("beforeunload", e => {
   scheduleRecoverySave(0);
   e.preventDefault(); e.returnValue = "";
 });
+
+/* ---------- ツールバーのまとめ枠（ファイル／編集）の開閉 ---------- */
+function closeBarDropdowns() { document.querySelectorAll("#bar .dd.open").forEach(d => d.classList.remove("open")); }
+for (const dd of document.querySelectorAll("#bar .dd")) {
+  dd.querySelector(".ddBtn").onclick = () => { const open = !dd.classList.contains("open"); closeBarDropdowns(); dd.classList.toggle("open", open); };
+  dd.querySelector(".ddBox").addEventListener("click", e => { if (e.target.closest("button")) closeBarDropdowns(); });
+}
+document.addEventListener("pointerdown", e => { if (!e.target.closest("#bar .dd")) closeBarDropdowns(); }, true);
 
 /* ---------- 原稿パネル（設計書48章） ----------
    原稿はデッキ全体で1つのリッチテキスト（HTML文字列 S.notesHtml）。ページごとに分けず、
