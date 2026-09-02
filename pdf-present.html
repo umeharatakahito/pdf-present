@@ -252,6 +252,15 @@
   #notesEd hr { border: 0; border-top: 1px solid #e3e6eb; margin: .9em 0; }
   #notesEd code { background: #f1f3f5; color: #b3261e; border-radius: 4px; padding: 0 .35em; font-size: .92em; }
   #notesEd .nmark { vertical-align: middle; }
+  /* ``` の枠：チャットに貼る文などを置く。右上のボタンで中身をそのままコピー */
+  #notesEd .ncode { position: relative; background: #f3f4f6; border: 1px solid #e3e6eb; border-radius: 8px;
+    padding: 10px 12px 10px 12px; margin: 0 0 .8em; }
+  #notesEd .ncode pre { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; font-family: inherit;
+    font-size: .95em; line-height: 1.65; padding-right: 96px; }
+  #notesEd .ncopy { position: absolute; top: 6px; right: 6px; background: #fff; color: #374151; border: 1px solid #d5d9e0;
+    border-radius: 6px; padding: 3px 9px; font-size: 12px; cursor: pointer; }
+  #notesEd .ncopy:hover { background: #2b6cb0; color: #fff; border-color: #2b6cb0; }
+  #notesEd .ncopy.done { background: #16a34a; color: #fff; border-color: #16a34a; }
   /* テキスト欄は文字位置へ直接スクロールできないので、同じ折り返しの影武者で高さを測る */
   #notesMirror { position: absolute; left: -9999px; top: 0; visibility: hidden; white-space: pre-wrap;
     word-break: break-word; overflow-wrap: break-word; }
@@ -525,7 +534,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0902-d";
+  const BUILD = "0903-a";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -4574,8 +4583,9 @@ const MD_COLOR_ESC = /&lt;span style=&quot;color:\s*([^&]+)&quot;&gt;((?:(?!&lt;
 
 /* ---- Markdown → 表示用HTML ---- */
 function notesMarkHtml(key) {
-  const nid = key.startsWith("#");
-  const attr = nid ? `data-nid="${notesEsc(key.slice(1))}"` : `data-key="${notesEsc(key)}"`;
+  const nid = key.startsWith("#"), num = key.match(/^pdf:(\d+)$/);
+  /* pdf:19 はページ番号として扱い、表示のたびに今の並びの id へ読み替える（notesRefreshLabels） */
+  const attr = nid ? `data-nid="${notesEsc(key.slice(1))}"` : num ? `data-num="${num[1]}" data-key="${notesEsc(key)}"` : `data-key="${notesEsc(key)}"`;
   return `<span class="nmark" ${attr}>…</span>`;
 }
 function mdInline(text) {
@@ -4595,14 +4605,22 @@ function mdInline(text) {
    見た目は台本らしく、# を部の見出し、## をカードの題にして、カード（白い枠）単位で並べる */
 function mdToHtml(md) {
   const lines = String(md || "").split("\n");
-  let html = "", para = [], list = null, card = false;
+  let html = "", para = [], list = null, card = false, fence = null;
   const flushPara = () => { if (para.length) { html += "<p>" + para.join("<br>") + "</p>"; para = []; } };
   const flushList = () => { if (list) { html += `<${list.tag}>${list.items.join("")}</${list.tag}>`; list = null; } };
   const flush = () => { flushPara(); flushList(); };
   const closeCard = () => { flush(); if (card) { html += "</section>"; card = false; } };
   const openCard = (title, ln) => { closeCard(); html += `<section class="ncard">` + (title != null ? `<h2 data-ln="${ln}">${title}</h2>` : ""); card = true; };
   const ensureCard = () => { if (!card) openCard(null); };
+  /* ``` の中身は整形せずそのまま。チャットへ貼る文などをボタン1つでコピーできるようにする */
+  const emitFence = () => {
+    ensureCard(); flush();
+    html += `<div class="ncode" data-ln="${fence.ln}"><button type="button" class="ncopy" data-tip="この枠の中身をコピー">⧉ コピー</button><pre>${notesEsc(fence.lines.join("\n"))}</pre></div>`;
+    fence = null;
+  };
   lines.forEach((raw, ln) => {
+    if (/^\s*```/.test(raw)) { if (fence) emitFence(); else { flush(); fence = { ln, lines: [] }; } return; }
+    if (fence) { fence.lines.push(raw); return; }
     const line = raw.replace(/\s+$/, "");
     if (!line.trim()) return flush();
     let m;
@@ -4627,6 +4645,7 @@ function mdToHtml(md) {
     /* 1行の改行はそのまま改行にする（原稿は1行ずつ読むもので、空行だけが段落の切れ目） */
     para.push(`<span data-ln="${ln}">${mdInline(line)}</span>`);
   });
+  if (fence) emitFence();                 // 閉じ忘れは末尾までを枠にする
   closeCard();
   return html;
 }
@@ -4669,6 +4688,7 @@ function htmlToMd(html) {
       }
       else if (tag === "BLOCKQUOTE") out.push("> " + htmlToMdInline(n).trim(), "");
       else if (tag === "HR") out.push("---", "");
+      else if (tag === "PRE") out.push("```", ...n.textContent.replace(/\n$/, "").split("\n"), "```", "");
       else if (tag === "TABLE" || tag === "TBODY" || tag === "THEAD" || tag === "TR") walk(n);
       else if (tag === "P" || tag === "DIV") { const t = htmlToMdInline(n); out.push(...(t.trim() ? t.split("\n") : [""])); }
       else { const t = htmlToMdInline(n); if (t.trim()) out.push(...t.split("\n")); }
@@ -4802,6 +4822,7 @@ function notesRefreshLabels() {
   if (!notesOpen) return;
   const cur = layerKey(), pageNids = new Set(shadowObjects().map(o => o.nid).filter(Boolean));
   for (const m of notesEd.querySelectorAll(".nmark")) {
+    if (m.dataset.num) { const item = S.pdfOrder[+m.dataset.num - 1]; m.dataset.key = item ? `pdf:${item.id}` : `pdf:#${m.dataset.num}`; }
     const label = notesMarkerLabel(m);
     m.textContent = label || (m.dataset.key ? "（削除済みページ）" : "（削除済みシャドウ）");
     m.classList.toggle("dead", !label);
@@ -4832,7 +4853,11 @@ function notesFollow(force) {
   const key = layerKey();
   if (!force && key === notesLastKey) return;
   notesLastKey = key;
-  if (notesEditing) { const i = S.notesMd.indexOf(`[[${key}]]`); if (i >= 0) notesScrollSrcTo(i); return; }
+  if (notesEditing) {
+    let i = S.notesMd.indexOf(`[[${key}]]`);
+    if (i < 0 && key.startsWith("pdf:")) { const n = S.pdfOrder.findIndex(p => `pdf:${p.id}` === key) + 1; if (n) i = S.notesMd.indexOf(`[[pdf:${n}]]`); }
+    if (i >= 0) notesScrollSrcTo(i); return;
+  }
   const target = notesEd.querySelector(`.nmark[data-key="${CSS.escape(key)}"]`)
     || notesEd.querySelector(".nmark[data-nid].cur");
   if (target) notesScrollTo(target);
@@ -4878,7 +4903,23 @@ function notesInsertMarker(key) {
 }
 
 /* ---- 表示側（読み取り専用）の操作 ---- */
+async function notesCopyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (_) {}
+  try {
+    const ta = document.createElement("textarea"); ta.value = text; ta.style.cssText = "position:fixed;left:-9999px;top:0";
+    document.body.appendChild(ta); ta.select(); const ok = document.execCommand("copy"); ta.remove(); return ok;
+  } catch (_) { return false; }
+}
 notesEd.addEventListener("click", e => {
+  const cp = e.target.closest(".ncopy");
+  if (cp) {
+    const text = cp.parentElement.querySelector("pre")?.textContent || "";
+    notesCopyText(text).then(ok => {
+      toast(ok ? "コピーしました。チャット欄に貼り付けてください" : "コピーできませんでした");
+      if (ok) { cp.textContent = "✓ コピーしました"; cp.classList.add("done"); setTimeout(() => { cp.textContent = "⧉ コピー"; cp.classList.remove("done"); }, 1600); }
+    });
+    return;
+  }
   /* 本文をクリックしても何もしない（発表中に表示位置が動くのを避ける）。編集は「✏ 編集」ボタンから */
   const m = e.target.closest(".nmark");
   if (!m) return;
