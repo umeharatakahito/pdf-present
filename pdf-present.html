@@ -38,13 +38,13 @@
   .btn.ghost { background: #333; }
 
   /* ---- ツールバー ---- */
-  #bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+  #bar { position: absolute; left: calc(50% - var(--notesW) / 2); bottom: 14px; transform: translateX(-50%);
     background: var(--ui-bg); border-radius: 10px; padding: 7px 12px; display: flex; gap: 12px;
     align-items: center; font-size: 12px; z-index: 40; user-select: none;
     backdrop-filter: blur(6px); white-space: nowrap;
     /* 内容の自然な幅まで広げ、画面に入らない時だけ折り返す。既定の shrink-to-fit だと
        親要素の幅で早々に折り返してしまい、スライドの高さを無駄に削ってしまう。 */
-    width: max-content; max-width: calc(100vw - 40px); }
+    width: max-content; max-width: calc(100vw - 40px - var(--notesW)); }
   #barRows { display: flex; flex-direction: column; gap: 6px; align-items: center; min-width: 0; }
   #bar .barRow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
   /* ボタン群の右に置く「次のスライド」の下見。クリックでそのままページ送りできる */
@@ -78,7 +78,7 @@
      （カーソル・クリック・スクロールの同期はiframe内のhookWebOpsが担う） */
   #wrap.webPointing #pdfCanvas { pointer-events: none; }
   #wrap.webPointing { cursor: auto; }
-  #webBar { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 45;
+  #webBar { position: fixed; top: 8px; left: calc(50% - var(--notesW) / 2); transform: translateX(-50%); z-index: 45;
     display: none; gap: 6px; align-items: center; background: var(--ui-bg); border-radius: 10px;
     padding: 6px 10px; font-size: 12px; max-width: calc(100vw - 24px); backdrop-filter: blur(6px);
     white-space: nowrap; user-select: none; }
@@ -136,13 +136,13 @@
 
   #buildTag { color: #7a7a86; font-size: 11px; letter-spacing: .02em; }
 
-  #toast { position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
+  #toast { position: absolute; top: 16px; left: calc(50% - var(--notesW) / 2); transform: translateX(-50%);
     background: var(--ui-bg); padding: 7px 16px; border-radius: 20px; font-size: 12px;
     z-index: 45; opacity: 0; transition: opacity .25s; pointer-events: none; }
   #toast.show { opacity: 1; }
   /* 受講者画面(display.html)が別タブに隠れていると、こちらだけが見えている状態になる。
      気づかずに話し続けてしまわないよう、目立つ帯で知らせる */
-  #displayWarn { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 66;
+  #displayWarn { position: fixed; top: 12px; left: calc(50% - var(--notesW) / 2); transform: translateX(-50%); z-index: 66;
     display: none; align-items: center; gap: 10px; background: #b91c1c; color: #fff;
     padding: 9px 16px; border-radius: 9px; font-size: 13px; cursor: pointer;
     box-shadow: 0 6px 18px rgba(0,0,0,.45); }
@@ -196,6 +196,38 @@
     background: rgba(0,0,0,.7); text-align: center; line-height: 23px; font-size: 11px; }
   .slideCard .slideLabel { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 7px 2px 1px; font-size: 11px; }
   .slideCard .blankThumb { aspect-ratio: 16/9; display: grid; place-items: center; background: #fff; color: #555; border-radius: 4px; font-size: 13px; }
+
+  /* ---- 原稿パネル（設計書48章）。開いている間は --notesW ぶん右を空け、中央寄せの要素もその分ずらす ---- */
+  :root { --notesW: 0px; }
+  #notes { position: fixed; top: 0; right: 0; bottom: 0; width: 340px; z-index: 44; display: none; flex-direction: column;
+    background: #1a1a20; border-left: 1px solid #333; color: #eee; }
+  #notes.show { display: flex; }
+  #notesGrip { position: absolute; left: -4px; top: 0; bottom: 0; width: 9px; cursor: ew-resize; z-index: 1; }
+  #notesGrip:hover { background: rgba(94,160,255,.35); }
+  #notesHead { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; padding: 8px 10px; background: #222228;
+    border-bottom: 1px solid #333; font-size: 12px; user-select: none; }
+  #notesHead button { background: #34343c; color: #eee; border: 0; border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: 12px; }
+  #notesHead button:hover { background: #45454e; }
+  #notesHead .nsw { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #555; cursor: pointer; }
+  #notesHead .nsw:hover { border-color: #fff; }
+  #notesTitle { font-weight: 700; margin-right: auto; }
+  #notesEd { flex: 1; overflow-y: auto; padding: 14px 16px 45vh; outline: none; position: relative; font-size: 18px;
+    line-height: 1.65; white-space: pre-wrap; overflow-wrap: break-word; background: #16161b; color: #eee; cursor: text; }
+  #notesEd:empty::before { content: attr(data-placeholder); color: #666; white-space: pre-wrap; }
+  #notesEd p, #notesEd div { margin: 0 0 .3em; }
+  .nmark { display: inline-block; background: #2b6cb0; color: #fff; border-radius: 5px; padding: 0 8px; margin: 2px 4px 2px 0;
+    font-size: .78em; font-weight: 700; cursor: pointer; user-select: none; white-space: nowrap; line-height: 1.6; vertical-align: baseline; }
+  .nmark[data-nid] { background: #7c3aed; }
+  .nmark.cur { outline: 3px solid #f6c344; }
+  .nmark.dead { background: #555; text-decoration: line-through; }
+  .nmark.flash { animation: nflash 1s ease-out; }
+  @keyframes nflash { 0% { box-shadow: 0 0 0 0 rgba(246,195,68,.9); } 100% { box-shadow: 0 0 0 18px rgba(246,195,68,0); } }
+  #shMenu { position: fixed; z-index: 70; display: none; flex-direction: column; background: #26262e; border: 1px solid #444;
+    border-radius: 8px; padding: 4px; min-width: 220px; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+  #shMenu.show { display: flex; }
+  #shMenu button { background: none; border: 0; color: #eee; text-align: left; padding: 8px 12px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+  #shMenu button:hover { background: #3a3a44; }
+  #shMenu button:disabled { color: #777; cursor: default; background: none; }
 </style>
 </head>
 <body>
@@ -222,7 +254,7 @@
     <button class="btn ghost" id="wbStart">ホワイトボードで始める</button>
   </div>
   <p style="margin-top:14px"><kbd style="font-family:inherit">F1</kbd> / <kbd style="font-family:inherit">?</kbd> でショートカット一覧</p>
-  <input type="file" id="file" accept="application/pdf,.pdf,.presentpack" hidden>
+  <input type="file" id="file" accept="application/pdf,.pdf,.presentpack,.pptx" hidden>
 </div>
 
 <div id="bar" class="hidden">
@@ -264,13 +296,15 @@
   <button id="btnPaste" data-tip="編集モード：コピーしたオブジェクトを貼り付け　Ctrl+V">貼付</button>
   <button id="btnImage" data-tip="画像／GIFファイルを貼り付け">画像/GIF</button>
   <button id="btnTimer" data-tip="発表タイマーを表示（受講者画面にも同じものが映ります）">⏱ タイマー</button>
+  <button id="btnNotes" data-tip="原稿パネル：話す原稿を横に表示（受講者画面には出ません）  ·  M">📝 原稿</button>
   <button id="btnSave" data-tip="この画面をPNG保存  ·  Ctrl+S">PNG</button>
   <button id="btnSaveAll" data-tip="全ページを1つのPDFにまとめて保存（未送出の下書きも本来の色で入ります）">一括PDF</button>
   <button id="btnDraftSave" data-tip="PDF・下書き・iPad専用メモを1ファイルに保存">セット保存</button>
   <button id="btnDraftLoad" data-tip="PDFまたはプレゼンセットを開く  ·  Ctrl+O">セットを開く</button>
   <button id="btnPackAppend" data-tip="現在の資料を残して別のプレゼンセットを追記">セット追記</button>
-  <input type="file" id="draftFile" accept="application/pdf,.pdf,.presentpack,application/json,.json,.present-draft.json" hidden>
+  <input type="file" id="draftFile" accept="application/pdf,.pdf,.presentpack,.pptx,application/json,.json,.present-draft.json" hidden>
   <input type="file" id="appendPackFile" accept=".presentpack" hidden>
+  <input type="file" id="pptxFile" accept=".pptx" hidden>
   <input type="file" id="imageFile" accept="image/*,.gif" hidden>
   <input type="file" id="pageFile" accept="application/pdf,.pdf" hidden>
   <button id="btnHide" data-tip="メニューを隠す  ·  H（Hでまた出ます）">×</button>
@@ -294,6 +328,33 @@
   <button id="webReloadBtn" data-tip="このタブを読み直す。ページ内を操作してずれた時の合わせ直しにも使う">↻</button>
   <button id="webBrowseTog" data-tip="ONの間はWebページを直接操作（スクロール・クリック）。ページ内の操作は受講者画面には映りません">🖱 ページ操作</button>
   <button id="webCapBtn" data-tip="別ウィンドウ（本物のChatGPT等）の映像を受講者画面へ流す。埋め込みを拒否するサイトはこちらで見せる">📺 画面共有</button>
+</div>
+
+<div id="notes">
+  <div id="notesGrip" title="ドラッグで幅を変更"></div>
+  <div id="notesHead">
+    <span id="notesTitle">原稿</span>
+    <button id="nBold" data-tip="太字  ·  Ctrl+B"><b>B</b></button>
+    <span class="nsw" data-c="#ef5350" style="background:#ef5350" data-tip="赤字"></span>
+    <span class="nsw" data-c="#42a5f5" style="background:#42a5f5" data-tip="青字"></span>
+    <span class="nsw" data-c="#66bb6a" style="background:#66bb6a" data-tip="緑字"></span>
+    <span class="nsw" data-c="#ffa726" style="background:#ffa726" data-tip="橙字"></span>
+    <button id="nPlain" data-tip="選択範囲の色・太字を消す">標準</button>
+    <button id="nSmaller" data-tip="文字を小さく（Ctrl+ホイールでも）">A−</button>
+    <button id="nLarger" data-tip="文字を大きく（Ctrl+ホイールでも）">A＋</button>
+    <button id="nMark" data-tip="カーソル位置に「このページ」の印を入れる。以後このページを開くと印の位置へ飛びます">📍 このページ</button>
+    <button id="nPptx" data-tip="PowerPoint(.pptx)のノートを取り込む。PDFは先に開いておく（PDFにない非表示スライドは除外）">📥 PPTX</button>
+    <button id="nClose" data-tip="閉じる  ·  M">×</button>
+  </div>
+  <div id="notesEd" contenteditable="true" spellcheck="false" data-placeholder="ここに話す原稿を書く（デッキ全体で1つ）。
+📍 でいまのページの印、スライド上のシャドウを右クリックでシャドウの印。
+ページを開く／シャドウをクリックすると、その印まで自動で移動します。
+印をクリックするとそのページへ飛びます。"></div>
+</div>
+<div id="shMenu">
+  <button id="shGo">📝 原稿の該当箇所へ</button>
+  <button id="shLink">📍 原稿のカーソル位置に印を入れる</button>
+  <button id="shDel">🗑 このシャドウを削除</button>
 </div>
 
 <div id="timerPop">
@@ -335,7 +396,8 @@
         <tr><td><b>一括PDF</b></td><td>全ページを1つのPDFへ。未送出の下書きも本来の色で入る</td></tr>
         <tr><td><b>頁差込／頁削除</b></td><td>白板をいまのページの手前に差し込む／このページを削除（どちらも確認あり）</td></tr>
         <tr><td><b>セット保存／セット開く</b></td><td>PDF・下書き・iPad専用メモを1ファイル化</td></tr>
-        <tr><td><b>シャドウ</b></td><td>範囲内を次回iPadだけに見える送出不能メモへ指定。<b>どのモードでも右クリックで削除</b></td></tr>
+        <tr><td><b>シャドウ</b></td><td>範囲内を次回iPadだけに見える送出不能メモへ指定。<b>どのモードでも右クリック</b>で 原稿へ／印／削除</td></tr>
+        <tr><td><kbd>M</kbd> / <b>📝 原稿</b></td><td>原稿パネル。📍でページの印。ポインター中に印付きシャドウをクリックで原稿の該当箇所へ</td></tr>
         <tr><td><b>下書き</b><kbd>D</kbd></td><td>書込みをクリック／範囲指定で下書きに。下書きはクリックで本描画へ・右クリックで削除</td></tr>
         <tr><td><b>貼り付け画像をクリック</b></td><td>選択後、枠内ドラッグで移動・右下□で拡大縮小</td></tr>
         <tr><td><kbd>1</kbd>〜<kbd>5</kbd></td><td>ポインター／描画／編集／テキスト／送り</td></tr>
@@ -400,7 +462,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0901-a";
+  const BUILD = "0902-a";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -438,6 +500,7 @@ const S = {
   memoLayers: {},              // iPad専用メモ。上矢印でもWindowsへ送出できない
   pdfName: "presentation.pdf",
   pdfBytes: null,
+  notesHtml: "",               // 話す原稿。デッキ全体で1つのリッチテキスト（設計書48章）
   undo: [],                    // {key, objs} のスナップショット
   color: COLORS[0], width: 4, textSize: 28,
   w: 0, h: 0,                  // 表示ピクセルサイズ
@@ -502,6 +565,10 @@ function recoveryState() {
     color: S.color, width: S.width, textSize: S.textSize,
     tool: S.sendMode ? "send" : S.shadowMode ? "shadow" : S.draftMode ? "draftMode" : S.editMode ? "edit" : S.textMode ? "text" : S.laserMode ? "laser" : "draw",
     pointerHold: S.pointerHold,
+    notesHtml: S.notesHtml,
+    /* ページidを残す。無いと復元後に注釈・原稿の印がどのページのものか分からなくなる（元PDF1本ぶんだけ） */
+    baseSourceId: S.pdfSources[0]?.id || null,
+    pdfOrder: S.pdfOrder.map(p => ({ id: p.id, sourceId: p.sourceId, sourcePage: p.sourcePage })),
   };
 }
 function scheduleRecoverySave(delay = 450) {
@@ -547,9 +614,13 @@ async function restoreRecoverySnapshot() {
         standardFontDataUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/",
       }).promise;
       S.pdfPages = S.doc.numPages;
-      const sourceId = newPageId();
+      const sourceId = saved.baseSourceId || newPageId();
       S.pdfSources = [{ id: sourceId, name: S.pdfName, bytes: S.pdfBytes.slice(0), doc: S.doc }];
-      S.pdfOrder = Array.from({ length: S.pdfPages }, (_, i) => ({ id: String(i + 1), sourceId, sourcePage: i + 1 }));
+      /* 保存しておいたページidを使う（並べ替え・削除後の構成も戻る）。追記した別PDFのページは本体が無いので落とす */
+      const savedOrder = (saved.pdfOrder || []).filter(p => p.sourceId === sourceId && p.sourcePage >= 1 && p.sourcePage <= S.doc.numPages);
+      S.pdfOrder = savedOrder.length ? savedOrder.map(p => ({ id: p.id, sourceId, sourcePage: p.sourcePage }))
+        : Array.from({ length: S.pdfPages }, (_, i) => ({ id: String(i + 1), sourceId, sourcePage: i + 1 }));
+      S.pdfPages = S.pdfOrder.length;
     } else {
       S.doc = null; S.pdfBytes = null; S.pdfPages = 0;
     }
@@ -572,6 +643,7 @@ async function restoreRecoverySnapshot() {
     S.color = COLORS.includes(saved.color) ? saved.color : COLORS[0];
     S.width = Math.min(30, Math.max(1, saved.width || 4));
     S.textSize = Math.min(200, Math.max(8, saved.textSize || 28));
+    notesSetHtml(saved.notesHtml || "");
     imageStore.clear();
     for (const [id, dataURL] of Object.entries(savedImages || {})) registerImageWithId(id, dataURL, "operator");
     S.sendMode = saved.tool === "send"; S.shadowMode = saved.tool === "shadow"; S.draftMode = saved.tool === "draftMode";
@@ -1230,11 +1302,15 @@ function webBarReserve() { return S.mode === "web" ? ($("webBar").offsetHeight |
 function applyBarReserve() {
   stage.style.paddingBottom = barReserve() + "px";
   stage.style.paddingTop = webBarReserve() + "px";
+  /* 原稿パネルが開いている間は右を空け、中央寄せのツールバー等もCSS変数で同じだけずらす */
+  const notesW = notesReserve();
+  stage.style.paddingRight = notesW + "px";
+  document.documentElement.style.setProperty("--notesW", notesW + "px");
 }
 
 async function layout() {
   applyBarReserve();
-  const availW = Math.max(320, innerWidth - 40);
+  const availW = Math.max(320, innerWidth - 40 - notesReserve());   // 原稿パネルの幅ぶん狭くする
   const availH = Math.max(180, innerHeight - 40 - barReserve() - webBarReserve());
   const source = S.mode === "pdf" ? currentPdfSource() : null;
   if (source?.doc && S.mode === "pdf") {
@@ -1828,6 +1904,9 @@ function shapeOf(e) {
 
 wrap.addEventListener("pointerdown", e => {
   if (e.target === textbox) return;
+  /* 原稿を書いた後にスライドを触ったら原稿から抜ける。下で preventDefault するとブラウザがフォーカスを移さず、
+     ショートカットが原稿欄に吸われたままになるため */
+  if (document.activeElement === notesEd) notesEd.blur();
   if (e.button !== 0 && e.button !== 2) return;
   const p = pos(e);
 
@@ -1839,14 +1918,14 @@ wrap.addEventListener("pointerdown", e => {
 
   if (S.shadowMode && e.button === 2) {
     const hit = pickShadow(p);
-    if (hit) deleteShadowObject(hit); else toast("削除するシャドウを右クリックしてください");
+    if (hit) openShadowMenu(hit, e.clientX, e.clientY); else toast("シャドウを右クリックすると 原稿へ／印／削除 のメニューが出ます");
     e.preventDefault(); return;
   }
 
   if (S.draftMode && e.button === 2) {
     const draftHit = pickDraft(p);
     if (draftHit) removeDraftObject(draftHit);
-    else { const shadowHit = pickShadow(p); if (shadowHit) deleteShadowObject(shadowHit); else toast("削除する下書きを右クリックしてください"); }
+    else { const shadowHit = pickShadow(p); if (shadowHit) openShadowMenu(shadowHit, e.clientX, e.clientY); else toast("削除する下書きを右クリックしてください"); }
     e.preventDefault(); return;
   }
 
@@ -1933,10 +2012,10 @@ wrap.addEventListener("pointerdown", e => {
       e.preventDefault(); return;
     }
 
-    // 2. シャドウの上ならモードを問わずそのシャドウだけ削除する（消しゴムは始めない）。
+    // 2. シャドウの上ならモードを問わずメニュー（原稿へ／原稿に印／削除）を出す（消しゴムは始めない）。
     //    シャドウモードに入らないと消せないのは手数が多すぎるため。
     const shadowHit = pickShadow(p);
-    if (shadowHit) { deleteShadowObject(shadowHit); e.preventDefault(); return; }
+    if (shadowHit) { openShadowMenu(shadowHit, e.clientX, e.clientY); e.preventDefault(); return; }
 
     // 3. それ以外なら、右ドラッグによる消しゴム処理を開始（離した距離で単発か判定）
     commitText();
@@ -1955,7 +2034,12 @@ wrap.addEventListener("pointerdown", e => {
     /* ポインターモードでも、灰色の下書きをタップ／なぞりで「5 送り」と同じように送出できる。
        モードを行き来せずに、指し示す流れのまま下書きを出すため。
        重複送出はドラッグ1回ぶんの sendTraceIds で防ぐ */
-    if (e.button === 0) { S.sendTraceIds = new Set(); sendDraftAt(p); }
+    if (e.button === 0) {
+      /* 原稿に印を付けたシャドウなら、クリックで原稿のその位置へ飛ぶ（印の無いシャドウは従来どおり素通り） */
+      const shadow = pickShadow(p);
+      if (shadow?.nid && notesJumpToObject(shadow)) { e.preventDefault(); return; }
+      S.sendTraceIds = new Set(); sendDraftAt(p);
+    }
     e.preventDefault(); return; // レーザーモード中は左クリックで描画させない
   }
 
@@ -2359,6 +2443,7 @@ async function savePresentationPack() {
   const manifest = {
     format: "pdf-presenter-pack", version: 4, createdAt: new Date().toISOString(),
     pdfName: S.pdfName, liveLayers, draftLayers, memoLayers, images, deck,
+    notes: S.notesHtml ? { html: S.notesHtml } : undefined,   // 原稿（48章）。無ければJSONから消える
     state: { mode: S.mode, pdfPage: S.pdfPage, wbPage: S.wbPage, wbPages: S.wbPages,
              bbPage: S.bbPage, bbPages: S.bbPages },
   };
@@ -2486,6 +2571,7 @@ async function loadPresentationPack(file) {
     sentImages = new Set();
     sendImagesFor([...Object.values(S.draftLayers).flat(), ...Object.values(S.memoLayers).flat()], "operator");
     sendImagesFor(Object.values(S.layers).flat().filter(o => !o.shadow), "public");
+    notesSetHtml(data.notes?.html || "");
     S.pdfPage = Math.max(1, Math.min(data.state?.pdfPage || 1, S.pdfPages || 1));
     S.wbPage = Math.max(1, Math.min(data.state?.wbPage || 1, S.wbPages));
     S.bbPage = Math.max(1, Math.min(data.state?.bbPage || 1, S.bbPages));
@@ -2521,6 +2607,10 @@ async function appendPresentationPack(file) {
     const merge=(source,target)=>{for(const [key,list] of Object.entries(source||{})){const dest=mapKey(key);if(dest)(target[dest]||=[]).push(...cloneJSON(list))}};
     // 追記セットの通常描画は既存仕様どおり下書きとして取り込む。
     merge(data.liveLayers||data.layers,S.draftLayers);merge(data.draftLayers,S.draftLayers);merge(data.memoLayers||data.memos,S.memoLayers);S.wbPages+=wbCount;
+    /* 原稿は末尾へ継ぎ足す。印のページキーは追記後のidへ付け替える（付け替え先が無い印は「削除済み」表示になる） */
+    if(data.notes?.html){const div=document.createElement("div");div.innerHTML=notesSanitize(data.notes.html);
+      for(const m of div.querySelectorAll(".nmark[data-key]")){const dest=mapKey(m.dataset.key);if(dest)m.dataset.key=dest;else m.removeAttribute("data-key")}
+      notesSetHtml(S.notesHtml+`<p><br></p><p><b>―― 追記：${notesEsc(data.pdfName||"セット")} ――</b></p>`+div.innerHTML)}
     for(const [id,url] of Object.entries(data.images||{})){const next=`import-${newPageId()}-${id}`;registerImageWithId(next,url,"operator");for(const store of [S.draftLayers,S.memoLayers])for(const list of Object.values(store))for(const o of list)if(o.imgId===id)o.imgId=next}
     ensureDraftIds(S.draftLayers);ensureDraftIds(S.memoLayers);scheduleRecoverySave();await render();broadcastState();toast(`セットを追記しました：PDF ${pageMap.size}頁・白板 ${wbCount}頁`);
   }catch(err){toast("セットを追記できませんでした: "+err.message)}
@@ -2528,6 +2618,7 @@ async function appendPresentationPack(file) {
 
 function openProjectFile(file) {
   if (/\.presentpack$/i.test(file.name)) return loadPresentationPack(file);
+  if (/\.pptx$/i.test(file.name)) return importPptxNotes(file);   // スライドはPDFのまま、ノートだけ原稿へ
   if (/\.present-draft\.json$/i.test(file.name) || /\.json$/i.test(file.name)) return loadDraftData(file);
   return loadPDF(file);
 }
@@ -2698,7 +2789,7 @@ addEventListener("paste", e => {
   /* 文字の貼り付けで、URL欄など通常の入力欄が対象ならブラウザ標準に任せる。
      ここで奪うと「URLを貼ったのにテキスト描画になる」誤動作になる。
      画像はどこにフォーカスがあっても注釈として貼る（入力欄に画像は入らないため） */
-  if (!imgItem && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) return;
+  if (!imgItem && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || notesBox.contains(e.target))) return;
   if (imgItem) {
     const file = imgItem.getAsFile();
     if (!file) return;
@@ -3553,6 +3644,7 @@ async function loadPDF(file) {
     for (const k of Object.keys(S.layers)) if (k.startsWith("pdf:")) delete S.layers[k];
     S.draftLayers = {};
     S.memoLayers = {};
+    notesSetHtml("");                    // 新しい資料＝新しい原稿（セットから開く時は後で上書きされる）
     imageStore.clear(); recoveryImagesDirty = true; sentImages = new Set();
     S.undo = [];
     $("drop").classList.add("hide");
@@ -3656,6 +3748,7 @@ function remapWhiteboardPages(order) {
     Object.assign(store, moved);
   }
   S.wbPages=order.length;
+  notesRemapKeys(key => { if (!key.startsWith("wb:")) return key; const i = order.indexOf(+key.slice(3)); return i < 0 ? null : `wb:${i + 1}`; });
 }
 async function renderWhiteboardSorter(grid) {
   for(let page=1;page<=S.wbPages;page++) {
@@ -3973,6 +4066,7 @@ function updateUI() {
   }
   $("remoteDot").classList.toggle("on", remoteConnected);
   $("remoteDot").dataset.tip = remoteConnected ? "iPad接続中" : "iPad未接続（server.jsを起動してください）";
+  notesFollow();                  // 原稿パネル：ページが変わっていればその印までスクロール
   renderNextPeek();               // 非同期。中身が変わっていなければすぐ戻る
   broadcastState();
 }
@@ -3992,7 +4086,7 @@ async function startNewPresentation() {
   S.mode = "wb"; S.wbPage = S.wbPages = 1; S.bbPage = S.bbPages = 1;
   for (const id of [...capStreams.keys()]) stopCapStream(id);
   S.webTabs = []; S.webActive = null; S.webBrowse = false; S.webReturn = null; $("webFrames").innerHTML = "";
-  S.layers = {}; S.draftLayers = {}; S.memoLayers = {}; S.undo = [];
+  S.layers = {}; S.draftLayers = {}; S.memoLayers = {}; S.undo = []; notesSetHtml("");
   S.selectedObjects = []; S.selectedImage = null; S.selectedShadow = null; S.objectClipboard = [];
   S.objectTransform = S.imageTransform = S.shadowTransform = null;
   S.sendMode = S.shadowMode = S.editMode = S.textMode = S.laserMode = false;
@@ -4005,9 +4099,9 @@ async function startNewPresentation() {
   toast("新規開始：前回復元データを消去しました");
 }
 
-function toast(msg) {
+function toast(msg, ms = 1700) {
   const t = $("toast"); t.textContent = msg; t.classList.add("show");
-  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 1700);
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), ms);
 }
 
 /* ---------- ファイル選択 / D&D ---------- */
@@ -4023,7 +4117,7 @@ $("wbStart").onclick = async () => {
 ["dragleave", "drop"].forEach(ev =>
   document.addEventListener(ev, e => { e.preventDefault(); $("drop").classList.remove("over"); }));
 document.addEventListener("drop", e => {
-  const f = [...(e.dataTransfer?.files || [])].find(f => /pdf$/i.test(f.type) || /\.(pdf|presentpack)$/i.test(f.name));
+  const f = [...(e.dataTransfer?.files || [])].find(f => /pdf$/i.test(f.type) || /\.(pdf|presentpack|pptx)$/i.test(f.name));
   if (f) openProjectFile(f);
 });
 
@@ -4264,7 +4358,7 @@ toast("この画面のバージョン: " + BUILD);
 /* ---------- キーボード ---------- */
 addEventListener("keydown", e => {
   if (e.target === textbox) return;
-  if (e.target instanceof HTMLInputElement) return;   // URL欄などの入力中はショートカットを効かせない
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target.isContentEditable) return;   // URL欄・原稿などの入力中はショートカットを効かせない
   // Alt単独でブラウザーのメニューへフォーカスが移り、keyupを失うのを防ぐ
   if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) e.preventDefault();
   if (e.key === "Tab") { S.tab = true; e.preventDefault(); return; }
@@ -4327,6 +4421,7 @@ addEventListener("keydown", e => {
   if (k === "g") return openSorter();
   if (k === "n") return addPage();
   if (k === "h") return toggleBar();
+  if (k === "m") return notesSetOpen(!notesOpen);
   if (k === "f") return void (document.fullscreenElement
     ? document.exitFullscreen() : document.documentElement.requestFullscreen());
 });
@@ -4391,6 +4486,373 @@ addEventListener("beforeunload", e => {
   scheduleRecoverySave(0);
   e.preventDefault(); e.returnValue = "";
 });
+
+/* ---------- 原稿パネル（設計書48章） ----------
+   原稿はデッキ全体で1つのリッチテキスト（HTML文字列 S.notesHtml）。ページごとに分けず、
+   本文の中に「印」（.nmark: data-key=ページ / data-nid=シャドウ）を打っておくと、
+   そのページを開いた時・シャドウをクリックした時に印の位置まで自動でスクロールする。
+   受講者画面・iPadには一切送らない（stateに載せない）。 */
+const notesBox = $("notes"), notesEd = $("notesEd");
+let notesOpen = false, notesRange = null, notesLastKey = null, notesSeq = 0, notesFont = 18;
+const NOTES_KEEP = new Set(["B","STRONG","I","EM","U","S","BR","P","DIV","SPAN","FONT","UL","OL","LI","H1","H2","H3"]);
+const NOTES_DROP = new Set(["SCRIPT","STYLE","META","TITLE","LINK","HEAD","IMG","IFRAME","OBJECT","SVG"]);
+const notesEsc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/* 貼り付けや読込のHTMLは、太字・色・改行・印だけを残して他を落とす。
+   Word等から来る style/meta/独自属性を残すとパネルの見た目が壊れ、保存も肥大化する */
+function notesSanitize(html) {
+  const doc = new DOMParser().parseFromString(`<div id="x">${html || ""}</div>`, "text/html");
+  const root = doc.getElementById("x") || doc.body;
+  const walk = node => {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType === 3) continue;
+      if (child.nodeType !== 1 || NOTES_DROP.has(child.tagName)) { child.remove(); continue; }
+      if (!NOTES_KEEP.has(child.tagName)) {          // 許可外のタグは中身だけ残す
+        walk(child);
+        const frag = doc.createDocumentFragment();
+        while (child.firstChild) frag.appendChild(child.firstChild);
+        child.replaceWith(frag); continue;
+      }
+      const keep = {};
+      if (child.classList.contains("nmark")) {
+        keep.class = "nmark"; keep.contenteditable = "false";
+        if (child.dataset.key) keep["data-key"] = child.dataset.key;
+        if (child.dataset.nid) keep["data-nid"] = child.dataset.nid;
+      } else {
+        const color = child.style?.color, weight = child.style?.fontWeight, styles = [];
+        if (color) styles.push(`color:${color}`);
+        if (weight && (weight === "bold" || +weight >= 600)) styles.push("font-weight:700");
+        if (styles.length) keep.style = styles.join(";");
+        if (child.tagName === "FONT" && child.getAttribute("color")) keep.color = child.getAttribute("color");
+      }
+      for (const a of [...child.attributes]) child.removeAttribute(a.name);
+      for (const [k, v] of Object.entries(keep)) child.setAttribute(k, v);
+      walk(child);
+    }
+  };
+  walk(root);
+  return root.innerHTML;
+}
+
+function notesReserve() { return notesOpen && $("drop").classList.contains("hide") ? notesBox.offsetWidth : 0; }
+function notesSetOpen(on) {
+  notesOpen = on;
+  notesBox.classList.toggle("show", on);
+  $("btnNotes").classList.toggle("on", on);
+  try { localStorage.setItem("notesOpen", on ? "1" : "0"); } catch (_) {}
+  render();                                          // パネルの幅ぶんスライドを取り直す
+  if (on) { notesLastKey = null; notesFollow(); }
+}
+function notesSetFont(px) {
+  notesFont = Math.max(10, Math.min(48, px));
+  notesEd.style.fontSize = notesFont + "px";
+  try { localStorage.setItem("notesFont", String(notesFont)); } catch (_) {}
+}
+function notesChanged() { S.notesHtml = notesEd.innerHTML; scheduleRecoverySave(); }
+function notesSetHtml(html) {
+  notesEd.innerHTML = notesSanitize(html);
+  S.notesHtml = notesEd.innerHTML;
+  notesLastKey = null;
+  notesRefreshLabels();
+}
+
+/* ---- 印（マーク） ---- */
+function notesFindObject(nid) {
+  if (!nid) return null;
+  for (const store of [S.memoLayers, S.layers])
+    for (const [key, list] of Object.entries(store))
+      for (const o of list) if (o.nid === nid) return { key, o };
+  return null;
+}
+/* 印の表示名はその都度計算する。ページidは並べ替えで番号が変わるので、保存した文字は信用しない */
+function notesMarkerLabel(m) {
+  const key = m.dataset.key;
+  if (key) {
+    if (key.startsWith("pdf:")) { const i = S.pdfOrder.findIndex(p => `pdf:${p.id}` === key); return i < 0 ? null : `P${i + 1}`; }
+    const n = +key.split(":")[1] || 0;
+    if (key.startsWith("wb:")) return n && n <= S.wbPages ? `白板${n}` : null;
+    if (key.startsWith("bb:")) return n && n <= S.bbPages ? `黒板${n}` : null;
+    return null;
+  }
+  const found = notesFindObject(m.dataset.nid);
+  if (!found) return null;
+  const text = found.o.type === "text" ? (found.o.lines || []).join(" ").trim() : "";
+  return "◆ " + (text ? text.slice(0, 12) + (text.length > 12 ? "…" : "") : "シャドウ");
+}
+function notesRefreshLabels() {
+  if (!notesOpen) return;
+  const cur = layerKey(), pageNids = new Set(shadowObjects().map(o => o.nid).filter(Boolean));
+  for (const m of notesEd.querySelectorAll(".nmark")) {
+    const label = notesMarkerLabel(m);
+    const text = label || (m.dataset.key ? "（削除済みページ）" : "（削除済みシャドウ）");
+    if (m.textContent !== text) m.textContent = text;   // 変えない時は触らない（入力中のカーソルを守る）
+    m.classList.toggle("dead", !label);
+    m.classList.toggle("cur", m.dataset.key === cur || pageNids.has(m.dataset.nid));
+  }
+}
+function notesRemapKeys(fn) {
+  let changed = false;
+  for (const m of notesEd.querySelectorAll(".nmark[data-key]")) {
+    const dest = fn(m.dataset.key);
+    if (dest === m.dataset.key) continue;
+    changed = true;
+    if (dest) m.dataset.key = dest; else m.removeAttribute("data-key");
+  }
+  if (changed) notesChanged();
+}
+function notesScrollTo(el, flash) {
+  notesEd.scrollTo({ top: Math.max(0, el.offsetTop - 14), behavior: "smooth" });
+  if (flash) { el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1000); }
+}
+/* ページが変わった時に呼ぶ。そのページの印（無ければそのページのシャドウの印）まで送る */
+function notesFollow(force) {
+  if (!notesOpen) return;
+  notesRefreshLabels();
+  const key = layerKey();
+  if (!force && key === notesLastKey) return;
+  notesLastKey = key;
+  const target = notesEd.querySelector(`.nmark[data-key="${CSS.escape(key)}"]`)
+    || notesEd.querySelector(".nmark[data-nid].cur");
+  if (target) notesScrollTo(target);
+}
+function notesJumpToObject(o) {
+  if (!o?.nid) return false;
+  const m = notesEd.querySelector(`.nmark[data-nid="${CSS.escape(o.nid)}"]`);
+  if (!m) return false;
+  if (!notesOpen) notesSetOpen(true);
+  notesScrollTo(m, true);
+  return true;
+}
+async function notesGotoKey(key) {
+  const [board, rest] = key.split(":");
+  if (board === "pdf") {
+    const i = S.pdfOrder.findIndex(p => p.id === rest);
+    if (i < 0) return toast("このページはもうありません");
+    if (S.mode !== "pdf") await setMode("pdf");
+    await goPage(i + 1);
+  } else if (board === "wb" || board === "bb") {
+    if (S.mode !== board) await setMode(board);
+    await goPage(+rest);
+  }
+}
+/* カーソル位置に印を入れる。パネル外のボタンやシャドウの右クリックから呼ばれるので、
+   直前まで原稿内にあった選択範囲（notesRange）へ戻してから挿入する */
+function notesInsertMarker(attrs) {
+  if (!notesOpen) notesSetOpen(true);
+  const sel = getSelection(), inside = sel.rangeCount && notesEd.contains(sel.anchorNode);   // focus()前に見る（focusで先頭へ動く）
+  notesEd.focus();
+  if (notesRange && notesEd.contains(notesRange.commonAncestorContainer)) { sel.removeAllRanges(); sel.addRange(notesRange); }
+  else if (!inside) {                        // 原稿を触ったことが無ければ末尾へ
+    const r = document.createRange(); r.selectNodeContents(notesEd); r.collapse(false);
+    sel.removeAllRanges(); sel.addRange(r);
+  }
+  const a = Object.entries(attrs).map(([k, v]) => `data-${k}="${notesEsc(v)}"`).join(" ");
+  document.execCommand("insertHTML", false, `<span class="nmark" contenteditable="false" ${a}>…</span>&nbsp;`);
+  notesChanged(); notesRefreshLabels();
+}
+
+/* ---- 入力欄のイベント ---- */
+document.addEventListener("selectionchange", () => {
+  const sel = getSelection();
+  if (sel.rangeCount && notesEd.contains(sel.anchorNode)) notesRange = sel.getRangeAt(0).cloneRange();
+});
+notesEd.addEventListener("input", notesChanged);
+notesEd.addEventListener("keydown", e => {
+  e.stopPropagation();                       // Space=ページ送り・E=全消去などのショートカットに拾わせない
+  if (e.key === "Escape") { notesEd.blur(); return; }
+  if (e.key === "Tab") { e.preventDefault(); document.execCommand("insertText", false, "\t"); }
+});
+notesEd.addEventListener("paste", e => {
+  const items = [...(e.clipboardData?.items || [])];
+  if (items.some(i => i.type.startsWith("image/"))) return;   // 画像は従来どおり注釈として貼る（44章の経路）
+  e.preventDefault();
+  const html = e.clipboardData.getData("text/html"), text = e.clipboardData.getData("text/plain") || "";
+  const clean = html ? notesSanitize(html) : notesEsc(text).replace(/\r\n?/g, "\n").replace(/\n/g, "<br>");
+  document.execCommand("insertHTML", false, clean);
+  notesChanged();
+});
+notesEd.addEventListener("wheel", e => {
+  if (!e.ctrlKey) return;
+  e.preventDefault(); notesSetFont(notesFont + (e.deltaY > 0 ? -2 : 2));
+}, { passive: false });
+notesEd.addEventListener("click", e => {
+  const m = e.target.closest(".nmark"); if (!m) return;
+  e.preventDefault();
+  if (m.dataset.key) return void notesGotoKey(m.dataset.key);
+  const found = notesFindObject(m.dataset.nid);
+  if (!found) return toast("このシャドウはもうありません");
+  notesGotoKey(found.key).then(() => { S.selectedShadow = found.o; drawShadowSelection(); });
+});
+$("notesHead").addEventListener("mousedown", e => e.preventDefault());   // ボタンを押しても原稿の選択範囲を保つ
+function notesCmd(cmd, val) {
+  notesEd.focus();
+  document.execCommand("styleWithCSS", false, true);
+  document.execCommand(cmd, false, val);
+  notesChanged();
+}
+$("nBold").onclick = () => notesCmd("bold");
+for (const sw of notesBox.querySelectorAll(".nsw")) sw.onclick = () => notesCmd("foreColor", sw.dataset.c);
+$("nPlain").onclick = () => notesCmd("removeFormat");
+$("nSmaller").onclick = () => notesSetFont(notesFont - 2);
+$("nLarger").onclick = () => notesSetFont(notesFont + 2);
+$("nMark").onclick = () => notesInsertMarker({ key: layerKey() });
+$("nPptx").onclick = () => $("pptxFile").click();
+$("nClose").onclick = () => notesSetOpen(false);
+$("btnNotes").onclick = () => notesSetOpen(!notesOpen);
+$("pptxFile").onchange = e => { if (e.target.files[0]) importPptxNotes(e.target.files[0]); e.target.value = ""; };
+
+/* 左端をドラッグして幅を変える。ドラッグ中は余白だけ動かし、離した時にスライドを描き直す */
+$("notesGrip").addEventListener("pointerdown", e => {
+  e.preventDefault();
+  const grip = e.currentTarget; grip.setPointerCapture(e.pointerId);
+  const move = ev => { notesBox.style.width = Math.max(220, Math.min(innerWidth * .6, innerWidth - ev.clientX)) + "px"; applyBarReserve(); };
+  const up = () => {
+    grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up);
+    try { localStorage.setItem("notesW", String(parseInt(notesBox.style.width) || 340)); } catch (_) {}
+    render();
+  };
+  grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", up);
+});
+
+/* ---- シャドウの右クリックメニュー（原稿へ／印を入れる／削除） ---- */
+let shMenuTarget = null;
+function openShadowMenu(o, x, y) {
+  shMenuTarget = o;
+  const menu = $("shMenu"); menu.classList.add("show");
+  $("shGo").disabled = !(o.nid && notesEd.querySelector(`.nmark[data-nid="${CSS.escape(o.nid)}"]`));
+  menu.style.left = Math.max(4, Math.min(x, innerWidth - menu.offsetWidth - 8)) + "px";
+  menu.style.top = Math.max(4, Math.min(y, innerHeight - menu.offsetHeight - 8)) + "px";
+  S.selectedShadow = o; drawShadowSelection();
+}
+function closeShadowMenu() {
+  if (!shMenuTarget) return;
+  $("shMenu").classList.remove("show"); shMenuTarget = null;
+  S.selectedShadow = null; redraw();
+}
+$("shGo").onclick = () => { const o = shMenuTarget; closeShadowMenu(); notesJumpToObject(o); };
+$("shLink").onclick = () => {
+  const o = shMenuTarget; closeShadowMenu();
+  o.nid ||= `n-${Date.now().toString(36)}-${++notesSeq}`;
+  notesInsertMarker({ nid: o.nid }); scheduleRecoverySave();
+  toast("原稿に印を入れました。ポインターモードでこのシャドウをクリックすると原稿のその位置へ飛びます", 3200);
+};
+$("shDel").onclick = () => { const o = shMenuTarget; closeShadowMenu(); deleteShadowObject(o); };
+document.addEventListener("pointerdown", e => { if (!$("shMenu").contains(e.target)) closeShadowMenu(); }, true);
+
+/* ---- PowerPointのノート取り込み（.pptx はZIP。ライブラリ無しでブラウザ内で読む） ---- */
+async function readZipEntries(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf), td = new TextDecoder();
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error("ZIP形式ではありません");
+  const count = dv.getUint16(eocd + 10, true); let p = dv.getUint32(eocd + 16, true);
+  const entries = new Map();
+  for (let i = 0; i < count; i++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    const nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    entries.set(td.decode(u8.subarray(p + 46, p + 46 + nl)), { method, csize, off });
+    p += 46 + nl + el + cl;
+  }
+  const read = async name => {
+    const e = entries.get(name); if (!e) return null;
+    const lnl = dv.getUint16(e.off + 26, true), lel = dv.getUint16(e.off + 28, true), start = e.off + 30 + lnl + lel;
+    const data = u8.subarray(start, start + e.csize);
+    if (e.method === 0) return td.decode(data);
+    if (e.method !== 8) throw new Error("対応していない圧縮方式です");
+    const out = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer();
+    return td.decode(out);
+  };
+  return { read };
+}
+const NS_P = "http://schemas.openxmlformats.org/presentationml/2006/main";
+const NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const NS_REL = "http://schemas.openxmlformats.org/package/2006/relationships";
+const parseXml = s => new DOMParser().parseFromString(s, "application/xml");
+function relsMap(text) {
+  const m = new Map(); if (!text) return m;
+  for (const r of parseXml(text).getElementsByTagNameNS(NS_REL, "Relationship"))
+    m.set(r.getAttribute("Id"), { type: r.getAttribute("Type") || "", target: r.getAttribute("Target") || "" });
+  return m;
+}
+function resolveZipPath(base, target) {
+  if (target.startsWith("/")) return target.slice(1);
+  const parts = base.split("/").slice(0, -1);
+  for (const seg of target.split("/")) { if (seg === "..") parts.pop(); else if (seg && seg !== ".") parts.push(seg); }
+  return parts.join("/");
+}
+/* ノートの本文プレースホルダー（ph type="body"）だけを行に起こす。スライド番号やフッターは捨てる */
+function notesBodyLines(doc) {
+  for (const sp of doc.getElementsByTagNameNS(NS_P, "sp")) {
+    const ph = sp.getElementsByTagNameNS(NS_P, "ph")[0];
+    if (!ph || ph.getAttribute("type") !== "body") continue;
+    const lines = [];
+    for (const p of sp.getElementsByTagNameNS(NS_A, "p")) {
+      let s = "";
+      for (const n of p.getElementsByTagNameNS(NS_A, "*")) { if (n.localName === "t") s += n.textContent; else if (n.localName === "br") s += "\n"; }
+      lines.push(...s.split("\n"));
+    }
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    return lines;
+  }
+  return [];
+}
+/* スライドの順番は presentation.xml の sldIdLst が正。ファイル名の番号は並べ替え後の順と一致しない */
+async function extractPptxNotes(file) {
+  const zip = await readZipEntries(await file.arrayBuffer());
+  const presXml = await zip.read("ppt/presentation.xml");
+  if (!presXml) throw new Error("PowerPoint形式（.pptx）ではないようです");
+  const presRels = relsMap(await zip.read("ppt/_rels/presentation.xml.rels"));
+  const slides = [];
+  for (const sld of parseXml(presXml).getElementsByTagNameNS(NS_P, "sldId")) {
+    const rel = presRels.get(sld.getAttributeNS(NS_R, "id") || sld.getAttribute("r:id"));
+    if (!rel) continue;
+    const path = resolveZipPath("ppt/presentation.xml", rel.target);
+    const slideXml = await zip.read(path); if (!slideXml) continue;
+    const hidden = parseXml(slideXml).documentElement.getAttribute("show") === "0";
+    const rels = relsMap(await zip.read(path.replace(/([^/]+)$/, "_rels/$1.rels")));
+    const notesRel = [...rels.values()].find(r => /\/notesSlide$/.test(r.type));
+    let lines = [];
+    if (notesRel) { const notesXml = await zip.read(resolveZipPath(path, notesRel.target)); if (notesXml) lines = notesBodyLines(parseXml(notesXml)); }
+    slides.push({ hidden, lines });
+  }
+  return slides;
+}
+async function importPptxNotes(file) {
+  if (!S.doc) return toast("先にPowerPointから書き出したPDFを開いてから、.pptx を取り込んでください", 3200);
+  try {
+    const slides = await extractPptxNotes(file);
+    if (!slides.length) throw new Error("スライドが見つかりません");
+    /* PDF書き出しは非表示スライドを含まないので、こちらも除いて先頭から順に対応させる */
+    const visible = slides.filter(s => !s.hidden), pages = S.pdfOrder.length;
+    let html = "";
+    visible.forEach((s, i) => {
+      const item = S.pdfOrder[i];
+      html += item ? `<p><span class="nmark" contenteditable="false" data-key="pdf:${notesEsc(item.id)}">P${i + 1}</span></p>`
+                   : `<p><b>（スライド ${i + 1}：対応するPDFページがありません）</b></p>`;
+      for (const line of (s.lines.length ? s.lines : [""])) html += line.trim() ? `<p>${notesEsc(line)}</p>` : "<p><br></p>";
+    });
+    let replace = true;
+    if (notesEd.textContent.trim() || notesEd.querySelector(".nmark"))
+      replace = confirm("原稿がすでにあります。\n\n［OK］取り込んだノートで置き換える\n［キャンセル］いまの原稿の末尾に追加する");
+    notesSetHtml(replace ? html : S.notesHtml + "<p><br></p>" + html);
+    scheduleRecoverySave();
+    if (!notesOpen) notesSetOpen(true); else notesFollow(true);
+    const withText = visible.filter(s => s.lines.some(l => l.trim())).length, hiddenCount = slides.length - visible.length;
+    let msg = `ノートを取り込みました：スライド${visible.length}枚（原稿あり${withText}枚）`;
+    if (hiddenCount) msg += `・非表示${hiddenCount}枚は除外`;
+    if (visible.length !== pages) msg += ` ／ ⚠ PDFは${pages}ページで枚数が合いません（先頭から順に対応）`;
+    toast(msg, 4500);
+  } catch (err) { toast("ノートを取り込めませんでした: " + err.message, 3200); }
+}
+
+/* ---- 起動時：前回の幅・文字サイズ・開閉を戻す（中身は復元データ／セットから入る） ---- */
+try {
+  const w = +localStorage.getItem("notesW"); if (w) notesBox.style.width = w + "px";
+  notesSetFont(+localStorage.getItem("notesFont") || 18);
+  if (localStorage.getItem("notesOpen") === "1") { notesOpen = true; notesBox.classList.add("show"); $("btnNotes").classList.add("on"); }
+} catch (_) { notesSetFont(18); }
 
 (async () => {
   navigator.storage?.persist?.().catch(() => {});
