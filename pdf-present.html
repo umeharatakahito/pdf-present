@@ -78,7 +78,7 @@
      （カーソル・クリック・スクロールの同期はiframe内のhookWebOpsが担う） */
   #wrap.webPointing #pdfCanvas { pointer-events: none; }
   #wrap.webPointing { cursor: auto; }
-  #webBar { position: fixed; top: 8px; left: calc(50% - var(--notesW) / 2); transform: translateX(-50%); z-index: 45;
+  #webBar { position: fixed; top: calc(8px + var(--instH)); left: calc(50% - var(--notesW) / 2); transform: translateX(-50%); z-index: 45;
     display: none; gap: 6px; align-items: center; background: var(--ui-bg); border-radius: 10px;
     padding: 6px 10px; font-size: 12px; max-width: calc(100vw - 24px); backdrop-filter: blur(6px);
     white-space: nowrap; user-select: none; }
@@ -148,13 +148,13 @@
 
   #buildTag { color: #7a7a86; font-size: 11px; letter-spacing: .02em; }
 
-  #toast { position: absolute; top: 16px; left: calc(50% - var(--notesW) / 2); transform: translateX(-50%);
+  #toast { position: absolute; top: calc(16px + var(--instH)); left: calc(50% - var(--notesW) / 2); transform: translateX(-50%);
     background: var(--ui-bg); padding: 7px 16px; border-radius: 20px; font-size: 12px;
     z-index: 45; opacity: 0; transition: opacity .25s; pointer-events: none; }
   #toast.show { opacity: 1; }
   /* 受講者画面(display.html)が別タブに隠れていると、こちらだけが見えている状態になる。
      気づかずに話し続けてしまわないよう、目立つ帯で知らせる */
-  #displayWarn { position: fixed; top: 12px; left: calc(50% - var(--notesW) / 2); transform: translateX(-50%); z-index: 66;
+  #displayWarn { position: fixed; top: calc(12px + var(--instH)); left: calc(50% - var(--notesW) / 2); transform: translateX(-50%); z-index: 66;
     display: none; align-items: center; gap: 10px; background: #b91c1c; color: #fff;
     padding: 9px 16px; border-radius: 9px; font-size: 13px; cursor: pointer;
     box-shadow: 0 6px 18px rgba(0,0,0,.45); }
@@ -210,7 +210,29 @@
   .slideCard .blankThumb { aspect-ratio: 16/9; display: grid; place-items: center; background: #fff; color: #555; border-radius: 4px; font-size: 13px; }
 
   /* ---- 原稿パネル（設計書48章）。開いている間は --notesW ぶん右を空け、中央寄せの要素もその分ずらす ---- */
-  :root { --notesW: 0px; }
+  :root { --notesW: 0px; --instH: 0px; }
+  /* ---- 講師タイマー：自分だけに見える進行メーター。上端に細い帯を敷き、その高さぶん下を空ける ---- */
+  #inst { position: fixed; top: 0; left: 0; width: calc(100% - var(--notesW)); height: 30px; z-index: 47; display: none;
+    align-items: center; gap: 10px; padding: 0 10px; background: rgba(16,16,20,.94); color: #ddd; font-size: 11px;
+    border-bottom: 1px solid #333; user-select: none; box-sizing: border-box; }
+  #inst.show { display: flex; }
+  #instName { color: #9a9aa4; white-space: nowrap; }
+  #instTrack { position: relative; flex: 1; height: 30px; cursor: pointer; margin: 0 14px; }
+  #instTrack::before { content: ""; position: absolute; left: 0; right: 0; top: 9px; height: 2px; background: #555; }
+  #instFill { position: absolute; left: 0; top: 9px; height: 2px; background: #2b6cb0; width: 0; transition: width .4s linear; }
+  #inst.warn #instFill { background: #f6c344; }
+  #inst.over #instFill { background: #e53935; }
+  .instTick { position: absolute; top: 6px; width: 1px; height: 8px; background: #666; }
+  .instTick.major { background: #aaa; top: 4px; height: 12px; }
+  .instTick span { position: absolute; top: 12px; left: 0; transform: translateX(-50%); font-size: 10px; color: #9a9aa4; line-height: 1; white-space: nowrap; }
+  #instMark { position: absolute; top: 1px; transform: translateX(-50%); background: #fff; color: #111; border-radius: 4px;
+    padding: 0 6px; font-weight: 700; font-size: 11px; line-height: 17px; white-space: nowrap; transition: left .4s linear;
+    box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  #inst.over #instMark { background: #e53935; color: #fff; }
+  #instRemain { min-width: 72px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #inst input { width: 44px; background: #222; color: #eee; border: 1px solid #555; border-radius: 4px; font-size: 11px; padding: 1px 4px; }
+  #inst button { background: #333; color: #eee; border: 0; border-radius: 4px; padding: 2px 7px; cursor: pointer; font-size: 11px; }
+  #inst button:hover { background: #444; }
   #notes { position: fixed; top: 0; right: 0; bottom: 0; width: 340px; z-index: 44; display: none; flex-direction: column;
     background: #1a1a20; border-left: 1px solid #333; color: #eee; }
   #notes.show { display: flex; }
@@ -320,6 +342,7 @@
   <button id="btnWeb" data-tip="ブラウザモード：Webページを表示して書き込み（ページ移動で書き込みは消えます）">ブラウザ</button>
   <button id="btnNotes" data-tip="原稿パネル：話す原稿を横に表示（受講者画面には出ません）  ·  M">📝 原稿</button>
   <button id="btnTimer" data-tip="発表タイマーを表示（受講者画面にも同じものが映ります）">⏱ タイマー</button>
+  <button id="btnInst" data-tip="講師タイマー：自分だけに見える進行メーターを画面上端に出す（受講者画面には出ません）">⌛ 講師</button>
   <div class="sep"></div>
   <span class="dd">
     <button class="ddBtn" data-tip="保存・書き出し・セットの読み込み">ファイル ▾</button>
@@ -398,6 +421,15 @@
   <button id="webCapBtn" data-tip="別ウィンドウ（本物のChatGPT等）の映像を受講者画面へ流す。埋め込みを拒否するサイトはこちらで見せる">📺 画面共有</button>
 </div>
 
+<div id="inst" title="">
+  <span id="instName">講師タイマー</span>
+  <div id="instTrack" title="クリックで開始／一時停止"><div id="instFill"></div><div id="instTicks"></div><div id="instMark"><span id="instMarkLabel">0:00</span></div></div>
+  <span id="instRemain">残り 20:00</span>
+  <input id="instMin" type="number" min="1" max="180" value="20" title="合計の分数（Enterか欄を離れると反映）">
+  <button id="instStart" title="開始／一時停止">▶</button>
+  <button id="instReset" title="0に戻す">↺</button>
+  <button id="instClose" title="帯を隠す（計測は続きます。⌛ 講師 で再表示）">×</button>
+</div>
 <div id="notes">
   <div id="notesGrip" title="ドラッグで幅を変更"></div>
   <div id="notesHead">
@@ -469,6 +501,7 @@
         <tr><td><b>セット保存／セット開く</b></td><td>PDF・下書き・iPad専用メモを1ファイル化</td></tr>
         <tr><td><b>シャドウ</b></td><td>範囲内を次回iPadだけに見える送出不能メモへ指定。<b>どのモードでも右クリック</b>で 原稿へ／印／削除</td></tr>
         <tr><td><kbd>M</kbd> / <b>📝 原稿</b></td><td>原稿パネル（Markdown）。本文をクリックで編集・<kbd>Esc</kbd>で表示に戻る</td></tr>
+        <tr><td><b>⌛ 講師</b></td><td>自分だけに見える進行メーター（上端の帯）。帯をクリックで開始／一時停止。受講者画面には出ない</td></tr>
         <tr><td><b>原稿の印</b></td><td>📍でいまのページ、シャドウ右クリックでシャドウの印。ページを開くとその印へ自動で移動</td></tr>
         <tr><td><b>下書き</b><kbd>D</kbd></td><td>書込みをクリック／範囲指定で下書きに。下書きはクリックで本描画へ・右クリックで削除</td></tr>
         <tr><td><b>貼り付け画像をクリック</b></td><td>選択後、枠内ドラッグで移動・右下□で拡大縮小</td></tr>
@@ -534,7 +567,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0903-a";
+  const BUILD = "0903-b";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -1373,7 +1406,8 @@ function barReserve() {
 function webBarReserve() { return S.mode === "web" ? ($("webBar").offsetHeight || 40) + 12 : 0; }
 function applyBarReserve() {
   stage.style.paddingBottom = barReserve() + "px";
-  stage.style.paddingTop = webBarReserve() + "px";
+  stage.style.paddingTop = (webBarReserve() + instReserve()) + "px";
+  document.documentElement.style.setProperty("--instH", instReserve() + "px");
   /* 原稿パネルが開いている間は右を空け、中央寄せのツールバー等もCSS変数で同じだけずらす */
   const notesW = notesReserve();
   stage.style.paddingRight = notesW + "px";
@@ -1383,7 +1417,7 @@ function applyBarReserve() {
 async function layout() {
   applyBarReserve();
   const availW = Math.max(320, innerWidth - 40 - notesReserve());   // 原稿パネルの幅ぶん狭くする
-  const availH = Math.max(180, innerHeight - 40 - barReserve() - webBarReserve());
+  const availH = Math.max(180, innerHeight - 40 - barReserve() - webBarReserve() - instReserve());
   const source = S.mode === "pdf" ? currentPdfSource() : null;
   if (source?.doc && S.mode === "pdf") {
     const page = await source.doc.getPage(currentPdfItem().sourcePage);
@@ -4557,6 +4591,73 @@ addEventListener("beforeunload", e => {
   scheduleRecoverySave(0);
   e.preventDefault(); e.returnValue = "";
 });
+
+/* ---------- 講師タイマー（設計書49章） ----------
+   受講者に見える⏱タイマーとは別に、講師だけが進行を測るためのメーター。画面上端の細い帯に
+   0〜合計分の目盛りを引き、経過位置を白いマーカーで示す。受講者画面・iPadには何も送らない。
+   計測は壁時計（startAt）で持ち、localStorage に置くので再読み込みしても進行が続く。 */
+const inst = { total: 20, startAt: 0, paused: 0, running: false, show: false };
+const instEl = $("inst");
+try { Object.assign(inst, JSON.parse(localStorage.getItem("instTimer") || "{}")); } catch (_) {}
+inst.total = Math.max(1, Math.min(180, +inst.total || 20));
+function instSave() { try { localStorage.setItem("instTimer", JSON.stringify(inst)); } catch (_) {} }
+function instReserve() { return inst.show ? (instEl.offsetHeight || 30) : 0; }
+function instElapsed() { return inst.paused + (inst.running ? (Date.now() - inst.startAt) / 1000 : 0); }
+const instClock = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+/* 目盛り：合計が30分までは1分刻み＋5分ごとに数字、それ以上は10分／30分ごと */
+function instBuildTicks() {
+  const box = $("instTicks"); box.innerHTML = "";
+  const t = inst.total, major = t <= 30 ? 5 : t <= 90 ? 10 : 30, minor = t <= 60 ? 1 : 0;
+  for (let m = 0; m <= t; m++) {
+    const isMajor = m % major === 0 || m === t;
+    if (!isMajor && (!minor || m % minor)) continue;
+    const el = document.createElement("div");
+    el.className = "instTick" + (isMajor ? " major" : "");
+    el.style.left = (m / t * 100) + "%";
+    if (isMajor && (m === t || t - m >= major / 2)) el.innerHTML = `<span>${m}</span>`;
+    box.appendChild(el);
+  }
+}
+function instRender() {
+  if (!inst.show) return;
+  const e = instElapsed(), tot = inst.total * 60, ratio = Math.min(1, e / tot);
+  $("instFill").style.width = (ratio * 100) + "%";
+  $("instMark").style.left = (ratio * 100) + "%";
+  $("instMarkLabel").textContent = e > tot ? "+" + instClock(e - tot) : instClock(e);
+  $("instRemain").textContent = e > tot ? "超過 " + instClock(e - tot) : "残り " + instClock(tot - e);
+  instEl.classList.toggle("warn", e >= tot * .8 && e < tot);
+  instEl.classList.toggle("over", e >= tot);
+  $("instStart").textContent = inst.running ? "⏸" : "▶";
+  $("btnInst").classList.toggle("on", inst.running);
+}
+function instSetShow(on) {
+  inst.show = on; instEl.classList.toggle("show", on); instSave();
+  if (on) { instBuildTicks(); instRender(); }
+  render();                                   // 帯の高さぶんスライドを取り直す
+}
+function instToggle() {
+  if (inst.running) { inst.paused = instElapsed(); inst.running = false; }
+  else { inst.startAt = Date.now(); inst.running = true; }
+  instSave(); instRender();
+}
+function instApplyMinutes() {
+  const v = Math.max(1, Math.min(180, Math.round(+$("instMin").value) || inst.total));
+  $("instMin").value = v;
+  if (v !== inst.total) { inst.total = v; instSave(); instBuildTicks(); }
+  instRender();
+}
+$("btnInst").onclick = () => instSetShow(!inst.show);
+$("instTrack").onclick = instToggle;
+$("instStart").onclick = instToggle;
+$("instReset").onclick = () => { inst.paused = 0; if (inst.running) inst.startAt = Date.now(); instSave(); instRender(); };
+$("instClose").onclick = () => instSetShow(false);
+$("instMin").addEventListener("change", instApplyMinutes);
+$("instMin").addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") { instApplyMinutes(); e.target.blur(); } });
+instEl.addEventListener("keydown", e => e.stopPropagation());
+$("instMin").value = inst.total;
+if (inst.show) { instEl.classList.add("show"); instBuildTicks(); }
+setInterval(instRender, 500);
+instRender();
 
 /* ---------- ツールバーのまとめ枠（ファイル／編集）の開閉 ---------- */
 function closeBarDropdowns() { document.querySelectorAll("#bar .dd.open").forEach(d => d.classList.remove("open")); }
