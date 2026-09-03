@@ -211,25 +211,31 @@
 
   /* ---- 原稿パネル（設計書48章）。開いている間は --notesW ぶん右を空け、中央寄せの要素もその分ずらす ---- */
   :root { --notesW: 0px; --instH: 0px; }
-  /* ---- 講師タイマー：自分だけに見える進行メーター。上端に細い帯を敷き、その高さぶん下を空ける ---- */
-  #inst { position: fixed; top: 0; left: 0; width: calc(100% - var(--notesW)); height: 30px; z-index: 47; display: none;
+  /* ---- 講師タイマー：自分だけに見える進行メーター。上端に細い帯を敷き、その高さぶん下を空ける。
+     線は太め・色は緑（順調）→黄（残り2割）→赤（超過）で、スライドを見ながらでも目に入るようにする ---- */
+  #inst { position: fixed; top: 0; left: 0; width: calc(100% - var(--notesW)); height: 34px; z-index: 47; display: none;
     align-items: center; gap: 10px; padding: 0 10px; background: rgba(16,16,20,.94); color: #ddd; font-size: 11px;
-    border-bottom: 1px solid #333; user-select: none; box-sizing: border-box; }
+    border-bottom: 1px solid #333; user-select: none; box-sizing: border-box;
+    --instColor: #22c55e; --instGlow: rgba(34,197,94,.55); }
+  #inst.warn { --instColor: #f6c344; --instGlow: rgba(246,195,68,.55); }
+  #inst.over { --instColor: #ef4444; --instGlow: rgba(239,68,68,.6); }
   #inst.show { display: flex; }
   #instName { color: #9a9aa4; white-space: nowrap; }
-  #instTrack { position: relative; flex: 1; height: 30px; cursor: pointer; margin: 0 14px; }
-  #instTrack::before { content: ""; position: absolute; left: 0; right: 0; top: 9px; height: 2px; background: #555; }
-  #instFill { position: absolute; left: 0; top: 9px; height: 2px; background: #2b6cb0; width: 0; transition: width .4s linear; }
-  #inst.warn #instFill { background: #f6c344; }
-  #inst.over #instFill { background: #e53935; }
-  .instTick { position: absolute; top: 6px; width: 1px; height: 8px; background: #666; }
-  .instTick.major { background: #aaa; top: 4px; height: 12px; }
-  .instTick span { position: absolute; top: 12px; left: 0; transform: translateX(-50%); font-size: 10px; color: #9a9aa4; line-height: 1; white-space: nowrap; }
-  #instMark { position: absolute; top: 1px; transform: translateX(-50%); background: #fff; color: #111; border-radius: 4px;
-    padding: 0 6px; font-weight: 700; font-size: 11px; line-height: 17px; white-space: nowrap; transition: left .4s linear;
-    box-shadow: 0 1px 4px rgba(0,0,0,.5); }
-  #inst.over #instMark { background: #e53935; color: #fff; }
-  #instRemain { min-width: 72px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #instTrack { position: relative; flex: 1; height: 34px; cursor: pointer; margin: 0 16px; }
+  #instTrack::before { content: ""; position: absolute; left: 0; right: 0; top: 11px; height: 6px; border-radius: 3px; background: #3a3a44; }
+  #instFill { position: absolute; left: 0; top: 11px; height: 6px; width: 0; border-radius: 3px; background: var(--instColor);
+    box-shadow: 0 0 10px var(--instGlow); transition: width .4s linear, background .3s; }
+  .instTick { position: absolute; top: 8px; width: 1px; height: 12px; background: #6b6b76; }
+  .instTick.major { background: #d0d0d8; top: 6px; height: 16px; width: 2px; margin-left: -1px; }
+  .instTick span { position: absolute; top: 16px; left: 0; transform: translateX(-50%); font-size: 10px; color: #c8c8d0; line-height: 1; white-space: nowrap; }
+  #instMark { position: absolute; top: 3px; transform: translateX(-50%); background: var(--instColor); color: #111; border-radius: 5px;
+    padding: 0 8px; font-weight: 800; font-size: 13px; line-height: 22px; white-space: nowrap; transition: left .4s linear, background .3s;
+    box-shadow: 0 0 0 2px rgba(0,0,0,.6), 0 0 12px var(--instGlow); }
+  #instMark::after { content: ""; position: absolute; left: 50%; bottom: -5px; margin-left: -5px; border: 5px solid transparent;
+    border-top-color: var(--instColor); border-bottom: 0; }
+  #inst.over #instMark { color: #fff; }
+  #instRemain { min-width: 84px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 700;
+    font-size: 13px; color: var(--instColor); }
   #inst input { width: 44px; background: #222; color: #eee; border: 1px solid #555; border-radius: 4px; font-size: 11px; padding: 1px 4px; }
   #inst button { background: #333; color: #eee; border: 0; border-radius: 4px; padding: 2px 7px; cursor: pointer; font-size: 11px; }
   #inst button:hover { background: #444; }
@@ -567,7 +573,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0903-b";
+  const BUILD = "0903-c";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -4601,7 +4607,7 @@ const instEl = $("inst");
 try { Object.assign(inst, JSON.parse(localStorage.getItem("instTimer") || "{}")); } catch (_) {}
 inst.total = Math.max(1, Math.min(180, +inst.total || 20));
 function instSave() { try { localStorage.setItem("instTimer", JSON.stringify(inst)); } catch (_) {} }
-function instReserve() { return inst.show ? (instEl.offsetHeight || 30) : 0; }
+function instReserve() { return inst.show ? (instEl.offsetHeight || 34) : 0; }
 function instElapsed() { return inst.paused + (inst.running ? (Date.now() - inst.startAt) / 1000 : 0); }
 const instClock = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
 /* 目盛り：合計が30分までは1分刻み＋5分ごとに数字、それ以上は10分／30分ごと */
