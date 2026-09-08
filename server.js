@@ -150,13 +150,15 @@ const DISPLAY_MESSAGES = new Set(["state", "bg", "img", "live", "replayLive", "p
    ペンの反応が落ちるので中継しない。全文JSON.parseは背景画像で重くなるため、
    自前の送信は必ず t を先頭に置く決まりを利用して先頭だけを見る。
    capFrame（画面共有のJPEGフレーム）も同じ理由でiPadへは流さない。 */
-const DISPLAY_ONLY = ['{"t":"deck"', '{"t":"pdfSource"', '{"t":"webOp"', '{"t":"capFrame"'];
+const DISPLAY_ONLY = ['{"t":"deck"', '{"t":"pdfSource"', '{"t":"webOp"', '{"t":"capFrame"', '{"t":"editPreview"'];
 function messageForRole(str, role) {
   if (role !== "display") return DISPLAY_ONLY.some(head => str.startsWith(head)) ? null : str;
   let msg;
   try { msg = JSON.parse(str); } catch (_) { return null; }
   if (!DISPLAY_MESSAGES.has(msg.t)) return null;
   if (msg.t === "img" && msg.audience !== "public") return null;
+  /* 入力中の文字の仮表示。送信側でも止めているが、シャドウの文字はここでも通さない */
+  if (msg.t === "editPreview" && msg.object?.shadow) return null;
   if (msg.t === "state") {
     delete msg.drafts; delete msg.memos;       // 顧客画面へ非公開レイヤー自体を渡さない
     msg.objs = (msg.objs || []).filter(o => !o.shadow); // 送信側の不具合時もシャドウを遮断

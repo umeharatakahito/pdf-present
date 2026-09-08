@@ -494,6 +494,7 @@
         <tr><td><kbd>Shift</kbd>+ドラッグ</td><td>直線（45度刻みに吸着）</td></tr>
         <tr><td><kbd>Shift</kbd>+<kbd>Alt</kbd>+ドラッグ</td><td>直線（吸着なし・自由な角度）</td></tr>
         <tr><td><kbd>Ctrl</kbd>+ドラッグ</td><td>四角</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+ドラッグ</td><td>塗りつぶし四角（今の色で塗る。隠す・強調に）</td></tr>
         <tr><td><kbd>Tab</kbd>+ドラッグ</td><td>楕円</td></tr>
         <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+ドラッグ</td><td>矢印（矢じりは始点側）</td></tr>
         <tr><td><b>右クリック</b></td><td>テキストモード終了 ／ プレゼン(レーザー)と描画の切替</td></tr>
@@ -574,7 +575,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0909-a";
+  const BUILD = "0909-b";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -854,6 +855,7 @@ function drawModeCursor(ctx, x, y, tool) {
 function activeWindowsShape() {
   if (S.tab) return "ellipse";
   if (modState.ctrl && modState.shift) return "arrow";
+  if (modState.ctrl && modState.alt) return "fillRect";
   if (modState.ctrl) return "rect";
   if (modState.shift) return "line";
   if (modState.alt) return "ellipse";
@@ -1592,6 +1594,9 @@ function drawShapePath(ctx, kind, a, b, lineW) {
     ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
   } else if (kind === "rect") {
     ctx.rect(a.x, a.y, b.x - a.x, b.y - a.y); ctx.stroke();
+  } else if (kind === "fillRect") {
+    /* 塗りつぶし四角。スライドの一部を隠す・強調するためのもので、線幅は使わない */
+    ctx.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
   } else if (kind === "ellipse") {
     const rx = Math.max(0.1, Math.abs(b.x - a.x) / 2);
     const ry = Math.max(0.1, Math.abs(b.y - a.y) / 2);
@@ -1932,6 +1937,10 @@ function hits(o, p) {
   }
   const a = toP(o.a), b = toP(o.b);
   if (o.type === "line" || o.type === "arrow") return distToSeg(p, a, b) <= tol;
+  if (o.type === "fillRect") {                 // 塗ってあるので内側どこでも当たり
+    return p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x)
+        && p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y);
+  }
   if (o.type === "rect") {
     const c = [{ x: a.x, y: a.y }, { x: b.x, y: a.y }, { x: b.x, y: b.y }, { x: a.x, y: b.y }];
     for (let i = 0; i < 4; i++) if (distToSeg(p, c[i], c[(i + 1) % 4]) <= tol) return true;
@@ -2009,6 +2018,7 @@ document.addEventListener("contextmenu", e => {
 function shapeOf(e) {
   if (S.tab) return "ellipse";
   if (e.ctrlKey && e.shiftKey) return "arrow";
+  if (e.ctrlKey && e.altKey) return "fillRect";
   if (e.ctrlKey) return "rect";
   if (e.shiftKey) return "line";
   if (e.altKey) return "ellipse";
@@ -2980,6 +2990,7 @@ function openText(p, seed = "", size = null, boxWidth = null, boxWidthMode = "au
   textbox.dataset.x = p.x; textbox.dataset.y = p.y; textbox.dataset.size = px;
   textbox.dataset.wrapWidth = width; textbox.dataset.boxWidthMode = boxWidthMode;
   fitTextboxToText();
+  broadcastTextPreview(true);
   setTimeout(() => {
     textbox.focus();
     const r = document.createRange(); r.selectNodeContents(textbox); r.collapse(false);
@@ -3001,6 +3012,7 @@ function editText(o, target = null) {
   if (target?.memo) S.memoLayers[layerKey()] = memoObjs().filter(x => x !== o);
   else S.layers[layerKey()] = objs().filter(x => x !== o);
   redraw();
+  broadcastState();                           // 受講者画面からも元の文字を外し、以後は仮表示だけを見せる
   S.editing = target || { memo:false, shadow:!!o.shadow };
   const k = scaleOf(o);
   setColor(o.color);
@@ -3008,12 +3020,48 @@ function editText(o, target = null) {
   setTextMode(true);
 }
 
+/* 入力欄の中身をそのまま取り出す。確定前プレビューと確定処理で同じ字面を使う */
+function textboxRawText() { return textbox.innerText.replace(/ /g, " ").replace(/\n+$/, ""); }
+/* 入力中（IME変換中も含む）の文字を、確定前でも受講者画面へ見せるための仮オブジェクト。
+   形は commitText が作るものと同じにして、display 側は通常の文字と同じ経路で描く */
+function textboxPreviewObject() {
+  if (textbox.style.display !== "block") return null;
+  const raw = textboxRawText();
+  if (!raw.trim()) return null;
+  const x = +textbox.dataset.x, y = +textbox.dataset.y, size = +textbox.dataset.size;
+  const maxWrapWidth = Math.max(40, +textbox.dataset.wrapWidth || S.w - x - 8);
+  const lines = raw.split("\n");
+  const measuredWidth = measureText(lines, size);
+  const boxWidthMode = textbox.dataset.boxWidthMode === "fixed" ? "fixed" : "auto";
+  const wrapWidth = boxWidthMode === "fixed" ? maxWrapWidth : Math.min(maxWrapWidth, Math.max(40, measuredWidth));
+  const o = { type: "text", color: S.color, width: S.width, w0: S.w,
+    at: toN({ x, y }), size, lines, tw: measuredWidth, wrapWidth, boxWidthMode };
+  rebuildTextVisualRows(o);
+  return o;
+}
+/* シャドウ（iPad専用メモ）の文字を編集している間は絶対に送らない。念のため server.js 側でも落とす */
+let editPreviewTimer = null, editPreviewShown = false;
+function sendTextPreview() {
+  editPreviewTimer = null;
+  if (passive || !ws || ws.readyState !== 1) return;
+  const secret = !!(S.editing?.memo || S.editing?.shadow);
+  const object = secret ? null : textboxPreviewObject();
+  if (!object && !editPreviewShown) return;
+  editPreviewShown = !!object;
+  ws.send(JSON.stringify({ t: "editPreview", origin: "windows", object }));
+}
+function broadcastTextPreview(now) {
+  if (now) { clearTimeout(editPreviewTimer); return sendTextPreview(); }
+  if (!editPreviewTimer) editPreviewTimer = setTimeout(sendTextPreview, 60);
+}
+
 function commitText() {
   if (textbox.style.display !== "block") return;
-  const raw = textbox.innerText.replace(/ /g, " ").replace(/\n+$/, "");
+  const raw = textboxRawText();
   const x = +textbox.dataset.x, y = +textbox.dataset.y, size = +textbox.dataset.size;
   const maxWrapWidth = Math.max(40, +textbox.dataset.wrapWidth || S.w - x - 8);
   textbox.style.display = "none"; textbox.textContent = "";
+  broadcastTextPreview(true);                 // 確定したので受講者画面の仮表示を消す
   const wasEditing = S.editing; S.editing = null;
   if (!raw.trim()) { if (!wasEditing) return; redraw(); return; }
   const lines = raw.split("\n");
@@ -3041,7 +3089,8 @@ textbox.addEventListener("keydown", e => {
   }
 });
 textbox.addEventListener("blur", commitText);
-textbox.addEventListener("input", fitTextboxToText);
+textbox.addEventListener("input", () => { fitTextboxToText(); broadcastTextPreview(); });
+textbox.addEventListener("compositionupdate", () => broadcastTextPreview());
 wrap.addEventListener("dblclick", e => {
   if (e.target === textbox || e.button !== 0) return;
   const o = pickShadow(pos(e));

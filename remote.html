@@ -101,6 +101,7 @@
       <button id="shFree"    data-k="free">〜</button>
       <button id="shLine"    data-k="line">／</button>
       <button id="shRect"    data-k="rect">□</button>
+      <button id="shFill"    data-k="fillRect">■</button>
       <button id="shEllipse" data-k="ellipse">○</button>
       <button id="shArrow"   data-k="arrow">→</button>
     </div>
@@ -273,6 +274,7 @@ function drawShape(ctx, kind, a, b, w) {
   ctx.beginPath();
   if (kind === "line") { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
   else if (kind === "rect") { ctx.rect(a.x, a.y, b.x - a.x, b.y - a.y); ctx.stroke(); }
+  else if (kind === "fillRect") { ctx.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y)); }
   else if (kind === "ellipse") {
     const rx = Math.max(0.1, Math.abs(b.x - a.x) / 2), ry = Math.max(0.1, Math.abs(b.y - a.y) / 2);
     ctx.ellipse((a.x + b.x) / 2, (a.y + b.y) / 2, rx, ry, 0, 0, Math.PI * 2);
@@ -790,6 +792,7 @@ function effectiveShape() {
   const alt   = mod.alt   || winMod.alt;
   if (winMod.tab) return "ellipse";          // WindowsのTabキー（Windowsでの楕円と同じ割当）
   if (ctrl && shift) return "arrow";
+  if (ctrl && alt) return "fillRect";
   if (ctrl) return "rect";
   if (shift) return "line";
   if (alt) return "ellipse";

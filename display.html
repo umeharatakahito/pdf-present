@@ -40,11 +40,11 @@
 <script>
 (() => {
 "use strict";
-const BUILD="0909-a";
+const BUILD="0909-b";
 const surface=document.getElementById("surface"), base=document.getElementById("base"), live=document.getElementById("live"), cursor=document.getElementById("cursor");
 const bctx=base.getContext("2d"), lctx=live.getContext("2d"), cctx=cursor.getContext("2d"), status=document.getElementById("status");
 let R={w:1280,h:720,aspect:16/9}, bg=null, objs=[], images=new Map(), mode="draw", sendMode=false, pointerHold=false, pointerWidth=4, viewKey="";
-let liveObject=null, replayShowing=false, replayApproach=null, cursors=new Map(), laserTrails=new Map(), ws=null, retry=null, frame=0;
+let liveObject=null, editObject=null, replayShowing=false, replayApproach=null, cursors=new Map(), laserTrails=new Map(), ws=null, retry=null, frame=0;
 let board="pdf", page=1, bgBoard="", bgPage=0;              // いま出している背景がどのページのものか
 let deckOrder=[], pdfParts=new Map(), pdfDocs=new Map();    // プレゼン画面から届いた資料とページ割当
 let nativeBg=null, nativeKey="", nativeBusy=false, lastResyncAt=0, stageKnown=false;
@@ -69,12 +69,13 @@ function shape(ctx,kind,a,b,w){
   if(kind==="line"){ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();return}
   if(kind==="arrow"){const tip=a,tail=b,head=Math.max(12,w*4),ang=Math.atan2(tip.y-tail.y,tip.x-tail.x),back={x:tip.x-Math.cos(ang)*head*.8,y:tip.y-Math.sin(ang)*head*.8};ctx.moveTo(tail.x,tail.y);ctx.lineTo(back.x,back.y);ctx.stroke();ctx.beginPath();ctx.moveTo(tip.x,tip.y);ctx.lineTo(tip.x-Math.cos(ang-.42)*head,tip.y-Math.sin(ang-.42)*head);ctx.lineTo(tip.x-Math.cos(ang+.42)*head,tip.y-Math.sin(ang+.42)*head);ctx.closePath();ctx.fill();return}
   if(kind==="rect"){ctx.strokeRect(a.x,a.y,b.x-a.x,b.y-a.y);return}
+  if(kind==="fillRect"){ctx.fillRect(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.abs(b.x-a.x),Math.abs(b.y-a.y));return}
   if(kind==="ellipse"){ctx.ellipse((a.x+b.x)/2,(a.y+b.y)/2,Math.max(.1,Math.abs(b.x-a.x)/2),Math.max(.1,Math.abs(b.y-a.y)/2),0,0,Math.PI*2);ctx.stroke()}
 }
 function drawObject(ctx,o){
   const k=scaleOf(o);ctx.save();if(o.replayAlpha!=null)ctx.globalAlpha=o.replayAlpha;ctx.strokeStyle=o.color||"#ff2d2d";ctx.fillStyle=o.color||"#ff2d2d";ctx.lineWidth=(o.width||4)*k;ctx.lineCap="round";ctx.lineJoin="round";
   if(o.type==="free")path(ctx,(o.pts||[]).map(toP));
-  else if(["line","arrow","rect","ellipse"].includes(o.type))shape(ctx,o.type,toP(o.a),toP(o.b),(o.width||4)*k);
+  else if(["line","arrow","rect","ellipse","fillRect"].includes(o.type))shape(ctx,o.type,toP(o.a),toP(o.b),(o.width||4)*k);
   else if(o.type==="text"){const at=toP(o.at),size=o.size*k;ctx.font=`600 ${size}px "Segoe UI","Yu Gothic UI",Meiryo,sans-serif`;ctx.textBaseline="middle";const rows=o.visualRows?.length?o.visualRows:(o.lines||[]).map((text,i)=>({text,offset:o.lineOffsets?.[i]??i}));rows.forEach(row=>ctx.fillText(row.text,at.x,at.y+row.offset*size*1.2))}
   else if(o.type==="image"){const img=images.get(o.imgId);if(img?.complete){const a=toP(o.a),b=toP(o.b);ctx.drawImage(img,Math.min(a.x,b.x),Math.min(a.y,b.y),Math.abs(b.x-a.x),Math.abs(b.y-a.y))}}
   ctx.restore();
@@ -141,7 +142,9 @@ function applyWebOp(m){
   }else if(m.kind==="html"&&el)el.innerHTML=m.html;
 }
 setInterval(()=>{if([...images.values()].some(img=>img.src.startsWith("data:image/gif")))redraw()},33);
-function drawLive(){lctx.save();lctx.setTransform(1,0,0,1,0,0);lctx.clearRect(0,0,live.width,live.height);lctx.restore();if(liveObject)drawObject(lctx,liveObject)}
+/* liveObject は描いている最中の線（0.5秒で消える）。editObject は入力中の文字で、
+   確定か取り消しの合図（editPreview の object:null）が来るまで出したままにする */
+function drawLive(){lctx.save();lctx.setTransform(1,0,0,1,0,0);lctx.clearRect(0,0,live.width,live.height);lctx.restore();if(editObject)drawObject(lctx,editObject);if(liveObject)drawObject(lctx,liveObject)}
 const glyph={free:"〜",line:"／",rect:"□",ellipse:"○",arrow:"→",edit:"↖",text:"T",eraser:"⌫",rangeEraser:"▣",send:"↑",shadow:"S"};
 function drawTool(ctx,p,tool,col="#ff2d2d"){
   if(tool==="laser"){ctx.save();ctx.beginPath();ctx.arc(p.x,p.y,9,0,Math.PI*2);ctx.fillStyle="#ff2d2d";ctx.shadowColor="#ff2d2d";ctx.shadowBlur=14;ctx.fill();ctx.restore();return}
@@ -357,7 +360,7 @@ setInterval(renderTimer,200);
 function connect(){
   ws=new WebSocket(`ws://${location.host}`);
   ws.onopen=()=>{status.textContent=`接続済み ${BUILD}`;status.classList.add("ok");ws.send(JSON.stringify({t:"hello",role:"display"}));ws.send(JSON.stringify({t:"sync"}));ws.send(JSON.stringify({t:"displaySync",have:[...pdfDocs.keys()]}));sendDisplayAlive(true)};
-  ws.onclose=()=>{status.textContent="再接続中…";status.classList.remove("ok");clearTimeout(retry);retry=setTimeout(connect,1500)};
+  ws.onclose=()=>{editObject=null;drawLive();status.textContent="再接続中…";status.classList.remove("ok");clearTimeout(retry);retry=setTimeout(connect,1500)};
   ws.onerror=()=>{};
   ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}onMessage(m)};
 }
@@ -365,7 +368,7 @@ function onMessage(m){
   /* プレゼン画面が後から開かれた／再読み込みされた場合、こちらが隠れていると生存信号が
      止まっているため相手はdisplayの存在に気づけない。状態が届いたら必ず名乗り直す。 */
   if(m.t==="state")sendDisplayAlive();
-  if(m.t==="state"){const nextKey=`${m.board||"pdf"}:${m.page||1}`;if(viewKey&&nextKey!==viewKey)laserTrails.clear();viewKey=nextKey;document.title=m.board==="web"?"Browser":m.hasPdf&&m.pdfName?m.pdfName:(m.board==="wb"?"Whiteboard":"PDF Presenter Display");board=m.board||"pdf";page=m.page||1;syncWebFrames(m.web);stageKnown=stageKnown||!!(m.stageW&&m.stageH);mode=m.mode||mode;sendMode=!!m.sendMode;pointerHold=!!m.pointerHold;pointerWidth=m.width||pointerWidth;if(m.stageW&&m.stageH&&(R.w!==m.stageW||R.h!==m.stageH)){R.w=m.stageW;R.h=m.stageH;R.aspect=R.w/R.h;layout()}objs=m.objs||[];redraw();updateNativeBackground();if(replayShowing){liveObject=null;replayShowing=false;replayApproach=null;cursors.delete("replay")}drawLive()}
+  if(m.t==="state"){const nextKey=`${m.board||"pdf"}:${m.page||1}`;if(viewKey&&nextKey!==viewKey){laserTrails.clear();editObject=null}viewKey=nextKey;document.title=m.board==="web"?"Browser":m.hasPdf&&m.pdfName?m.pdfName:(m.board==="wb"?"Whiteboard":"PDF Presenter Display");board=m.board||"pdf";page=m.page||1;syncWebFrames(m.web);stageKnown=stageKnown||!!(m.stageW&&m.stageH);mode=m.mode||mode;sendMode=!!m.sendMode;pointerHold=!!m.pointerHold;pointerWidth=m.width||pointerWidth;if(m.stageW&&m.stageH&&(R.w!==m.stageW||R.h!==m.stageH)){R.w=m.stageW;R.h=m.stageH;R.aspect=R.w/R.h;layout()}objs=m.objs||[];redraw();updateNativeBackground();if(replayShowing){liveObject=null;replayShowing=false;replayApproach=null;cursors.delete("replay")}drawLive()}
   else if(m.t==="bg"){const img=new Image();img.onload=()=>{bg=img;bgBoard=m.board||"pdf";bgPage=m.page||0;R.w=m.w||R.w;R.h=m.h||R.h;R.aspect=R.w/R.h;layout();updateNativeBackground()};img.src=m.dataURL}
   else if(m.t==="timer"){timerState=m;timerRecvAt=performance.now();renderTimer()}
   else if(m.t==="webOp")applyWebOp(m);
@@ -373,6 +376,7 @@ function onMessage(m){
   else if(m.t==="deck")receiveDeck(m);
   else if(m.t==="pdfSource")receivePdfChunk(m);
   else if(m.t==="img"&&m.audience==="public"){const img=new Image();if(/^data:image\/gif/i.test(m.dataURL)){img.alt="";document.getElementById("gifPlayers").appendChild(img)}img.onload=redraw;img.src=m.dataURL;images.set(m.id,img)}
+  else if(m.t==="editPreview"){editObject=m.object||null;drawLive()}
   else if(m.t==="live"){replayShowing=false;if(m.kind==="free")liveObject={type:"free",pts:m.pts||[],color:m.color,width:m.width,w0:R.w};else liveObject={type:m.kind,a:m.a,b:m.b,color:m.color,width:m.width,w0:R.w};drawLive();clearTimeout(drawLive._t);drawLive._t=setTimeout(()=>{liveObject=null;drawLive()},500)}
   else if(m.t==="replayLive"){if(m.prepare){const latest=[...cursors.values()].sort((a,b)=>b.at-a.at)[0],to=m.start||{x:.5,y:.5},from=latest?{x:latest.x,y:latest.y}:to,color=latest?.color||"#ff2d2d";replayShowing=true;liveObject=null;laserTrails.clear();cursors.clear();replayApproach=m.hideOnly?null:{from,to,color,born:performance.now(),duration:m.duration||180}}else{replayShowing=true;replayApproach=null;liveObject=m.object||null;if(m.cursor)cursors.set("replay",{x:m.cursor.x,y:m.cursor.y,tool:"free",color:m.color||"#ff2d2d",at:performance.now()});else cursors.delete("replay")}drawLive()}
   else if(m.t==="point"){if(replayShowing)return;const id=m.origin||"ipad";if(!sendMode)addLaserPoint(id,m,1600);cursors.set(id,{x:m.x,y:m.y,tool:sendMode?"free":"laser",color:m.color||"#ff2d2d",at:performance.now()})}
