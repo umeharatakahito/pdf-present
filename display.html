@@ -40,7 +40,7 @@
 <script>
 (() => {
 "use strict";
-const BUILD="0903-c";
+const BUILD="0909-a";
 const surface=document.getElementById("surface"), base=document.getElementById("base"), live=document.getElementById("live"), cursor=document.getElementById("cursor");
 const bctx=base.getContext("2d"), lctx=live.getContext("2d"), cctx=cursor.getContext("2d"), status=document.getElementById("status");
 let R={w:1280,h:720,aspect:16/9}, bg=null, objs=[], images=new Map(), mode="draw", sendMode=false, pointerHold=false, pointerWidth=4, viewKey="";

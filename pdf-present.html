@@ -275,6 +275,7 @@
   #notesEd ul, #notesEd ol { margin: 0 0 .7em; padding-left: 1.5em; }
   #notesEd li { margin: 0 0 .3em; }
   #notesEd li::marker { color: #6b7280; }
+  #notesEd blockquote span:empty::after { content: "\200b"; }
   #notesEd blockquote { margin: 0 0 .7em; padding: .45em .9em; border-left: 3px solid #cfd4dc; background: #f6f7f9;
     color: #4b5563; border-radius: 6px; }
   #notesEd hr { border: 0; border-top: 1px solid #e3e6eb; margin: .9em 0; }
@@ -573,7 +574,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0903-c";
+  const BUILD = "0909-a";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -4681,7 +4682,7 @@ document.addEventListener("pointerdown", e => { if (!e.target.closest("#bar .dd"
    受講者画面・iPadには一切送らない（stateに載せない）。 */
 const notesBox = $("notes"), notesEd = $("notesEd"), notesSrc = $("notesSrc");
 let notesOpen = false, notesEditing = false, notesLastKey = null, notesSeq = 0, notesFont = 18;
-let notesCaret = 0, notesRenderTimer = null, notesMirror = null;
+let notesCaret = 0, notesRenderTimer = null, notesMirror = null, notesSaveTimer = null, notesComposing = false;
 const notesEsc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const notesReRe = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /* Markdownに色は無いので、色字だけは素のHTMLで書く（この1種類だけ通す） */
@@ -4712,10 +4713,12 @@ function mdInline(text) {
    見た目は台本らしく、# を部の見出し、## をカードの題にして、カード（白い枠）単位で並べる */
 function mdToHtml(md) {
   const lines = String(md || "").split("\n");
-  let html = "", para = [], list = null, card = false, fence = null;
+  let html = "", para = [], list = null, quote = null, card = false, fence = null;
   const flushPara = () => { if (para.length) { html += "<p>" + para.join("<br>") + "</p>"; para = []; } };
   const flushList = () => { if (list) { html += `<${list.tag}>${list.items.join("")}</${list.tag}>`; list = null; } };
-  const flush = () => { flushPara(); flushList(); };
+  /* 続けて書いた > 行はまとめて1つの枠にする（他のMarkdown表示と同じ。空行で枠が切れる） */
+  const flushQuote = () => { if (quote) { html += `<blockquote>${quote.join("<br>")}</blockquote>`; quote = null; } };
+  const flush = () => { flushPara(); flushList(); flushQuote(); };
   const closeCard = () => { flush(); if (card) { html += "</section>"; card = false; } };
   const openCard = (title, ln) => { closeCard(); html += `<section class="ncard">` + (title != null ? `<h2 data-ln="${ln}">${title}</h2>` : ""); card = true; };
   const ensureCard = () => { if (!card) openCard(null); };
@@ -4740,15 +4743,18 @@ function mdToHtml(md) {
     ensureCard();
     if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flush(); html += `<hr data-ln="${ln}">`; return; }
     if ((m = line.match(/^\s*[-*+]\s+(.*)$/))) {
-      flushPara(); if (list && list.tag !== "ul") flushList();
+      flushPara(); flushQuote(); if (list && list.tag !== "ul") flushList();
       list ||= { tag: "ul", items: [] }; list.items.push(`<li data-ln="${ln}">${mdInline(m[1])}</li>`); return;
     }
     if ((m = line.match(/^\s*\d+[.)]\s+(.*)$/))) {
-      flushPara(); if (list && list.tag !== "ol") flushList();
+      flushPara(); flushQuote(); if (list && list.tag !== "ol") flushList();
       list ||= { tag: "ol", items: [] }; list.items.push(`<li data-ln="${ln}">${mdInline(m[1])}</li>`); return;
     }
-    if ((m = line.match(/^>\s?(.*)$/))) { flush(); html += `<blockquote data-ln="${ln}">${mdInline(m[1])}</blockquote>`; return; }
-    flushList();
+    if ((m = line.match(/^\s*>\s?(.*)$/))) {
+      flushPara(); flushList();
+      (quote ||= []).push(`<span data-ln="${ln}">${mdInline(m[1])}</span>`); return;
+    }
+    flushList(); flushQuote();
     /* 1行の改行はそのまま改行にする（原稿は1行ずつ読むもので、空行だけが段落の切れ目） */
     para.push(`<span data-ln="${ln}">${mdInline(line)}</span>`);
   });
@@ -4828,10 +4834,14 @@ function notesSetMd(md) {
 function notesChanged() {
   S.notesMd = notesSrc.value;
   notesCaret = notesSrc.selectionStart;
-  scheduleRecoverySave();
-  clearTimeout(notesRenderTimer);
-  notesRenderTimer = setTimeout(notesRender, 250);   // 表示側は少し遅らせて作り直す
+  if (notesComposing) return;              // 日本語変換中は確定するまで何もしない
+  /* 編集中は表示側が display:none。組み直しても見えないので、「表示」へ戻る時にまとめて作る */
+  if (!notesEditing) { clearTimeout(notesRenderTimer); notesRenderTimer = setTimeout(notesRender, 250); }
+  /* 退避は全レイヤーの複製を伴うので、打鍵ごとではなく手が止まってから */
+  clearTimeout(notesSaveTimer);
+  notesSaveTimer = setTimeout(() => scheduleRecoverySave(0), 1500);
 }
+function notesFlushSave() { clearTimeout(notesSaveTimer); scheduleRecoverySave(0); }
 function notesSetOpen(on) {
   notesOpen = on;
   notesBox.classList.toggle("show", on);
@@ -4853,6 +4863,7 @@ function notesSetEditing(on) {
     notesSrc.focus(); notesSrc.setSelectionRange(at, at); notesCaret = at;
     notesScrollSrcTo(at, "top");
   } else {
+    notesFlushSave();
     const ln = notesSrcTopLine();            // テキスト欄が見えているうちに測る
     notesEditing = false; notesBox.classList.remove("editing");
     btn.textContent = "✏ 編集"; btn.dataset.tip = "Markdownをそのまま書き換える（見出し # ・箇条書き - ・**太字**）";
@@ -4926,7 +4937,7 @@ function notesMarkerLabel(m) {
   return "◆ " + (text ? text.slice(0, 12) + (text.length > 12 ? "…" : "") : "シャドウ");
 }
 function notesRefreshLabels() {
-  if (!notesOpen) return;
+  if (!notesOpen || notesEditing) return;   // 編集中は表示側が隠れている。触っても見えないぶん打鍵が重くなるだけ
   const cur = layerKey(), pageNids = new Set(shadowObjects().map(o => o.nid).filter(Boolean));
   for (const m of notesEd.querySelectorAll(".nmark")) {
     if (m.dataset.num) { const item = S.pdfOrder[+m.dataset.num - 1]; m.dataset.key = item ? `pdf:${item.id}` : `pdf:#${m.dataset.num}`; }
@@ -5038,6 +5049,9 @@ notesEd.addEventListener("click", e => {
 
 /* ---- 編集側（Markdownそのまま） ---- */
 notesSrc.addEventListener("input", notesChanged);
+notesSrc.addEventListener("compositionstart", () => { notesComposing = true; });
+notesSrc.addEventListener("compositionend", () => { notesComposing = false; notesChanged(); });
+notesSrc.addEventListener("blur", notesFlushSave);   // 欄を離れたら取りこぼさずに退避する
 notesSrc.addEventListener("click", () => { notesCaret = notesSrc.selectionStart; });
 notesSrc.addEventListener("keyup", () => { notesCaret = notesSrc.selectionStart; });
 notesSrc.addEventListener("keydown", e => {
