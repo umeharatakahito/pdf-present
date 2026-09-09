@@ -265,8 +265,27 @@
   #notesSrc::placeholder { color: #9aa0a8; }
   #notesEd h1 { font-size: 1.05em; font-weight: 700; color: #4b5563; letter-spacing: .04em; margin: 1.1em 4px .55em; }
   #notesEd h1:first-child { margin-top: .2em; }
-  .ncard { background: #fff; border: 1px solid #e3e6eb; border-radius: 12px; padding: 14px 18px 6px; margin: 0 0 14px;
+  .ncard { content-visibility: auto; contain-intrinsic-size: auto 220px; position: relative; background: #fff; border: 1px solid #e3e6eb; border-radius: 12px; padding: 14px 18px 6px; margin: 0 0 14px;
     box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  #notesEd h1 { position: relative; }
+  /* 節ごとの編集ボタン。全文を1つの欄に入れずに済ませるための入口 */
+  .nsecEdit { position: absolute; top: 8px; right: 8px; background: #eef1f5; color: #4b5563; border: 1px solid #dfe3e9;
+    border-radius: 6px; padding: 2px 9px; font-size: 12px; font-weight: 400; cursor: pointer; }
+  .nsecEdit:hover { background: #2b6cb0; color: #fff; border-color: #2b6cb0; }
+  #notesEd h1 .nsecEdit { top: 0; }
+  .ncard > h2 { padding-right: 74px; }
+  /* 節の編集欄は「表示」の中に置かない。巨大な表示の内側に入力欄を置くと、
+     1打鍵ごとに周りのページごと組み直されて 0.8ms → 5ms に落ちる（実測）。
+     表示を隠して入れ替える面にすることで、台本が何万字でも打鍵は軽いままになる */
+  #nsecEditor { display: none; flex: 1; flex-direction: column; min-height: 0; }
+  #notes.secediting #nsecEditor { display: flex; }
+  #notes.secediting #notesEd, #notes.secediting #notesSrc { display: none; }
+  #nsecHead { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #2b6cb0; color: #fff; font-size: 12px; }
+  #nsecTitle { flex: 1; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #nsecDone { background: #fff; color: #1d4e82; border: 0; border-radius: 6px; padding: 3px 12px; font-size: 12px; font-weight: 700; cursor: pointer; }
+  #nsecSrc { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px 30vh; border: 0; outline: none; resize: none;
+    background: #fff; color: #1f2328; font-size: 18px; line-height: 1.7; white-space: pre-wrap; word-break: break-word;
+    font-family: ui-monospace, "Consolas", "MS Gothic", monospace; tab-size: 2; }
   .ncard h2 { margin: 0 -18px 12px; padding: 0 18px 10px; border-bottom: 1px solid #eceef2; font-size: 1.12em;
     font-weight: 700; color: #111827; line-height: 1.4; }
   .ncard h3, .ncard h4, .ncard h5, .ncard h6 { font-size: 1em; font-weight: 700; color: #2b6cb0; margin: .9em 0 .35em; }
@@ -460,6 +479,10 @@
 📍 でいまのページの印、スライド上のシャドウを右クリックでシャドウの印。
 ページを開く／シャドウをクリックすると、その印まで自動で移動します。"></div>
   <textarea id="notesSrc" spellcheck="false" placeholder="Markdownで書く。# 見出し / - 箇条書き / **太字** / [[印]]（📍ボタンで入ります）"></textarea>
+  <div id="nsecEditor">
+    <div id="nsecHead"><span id="nsecTitle">節を編集</span><button type="button" id="nsecDone">✓ 完了</button></div>
+    <textarea id="nsecSrc" spellcheck="false"></textarea>
+  </div>
 </div>
 <div id="shMenu">
   <button id="shGo">📝 原稿の該当箇所へ</button>
@@ -508,7 +531,7 @@
         <tr><td><b>頁差込／頁削除</b></td><td>白板をいまのページの手前に差し込む／このページを削除（どちらも確認あり）</td></tr>
         <tr><td><b>セット保存／セット開く</b></td><td>PDF・下書き・iPad専用メモを1ファイル化</td></tr>
         <tr><td><b>シャドウ</b></td><td>範囲内を次回iPadだけに見える送出不能メモへ指定。<b>どのモードでも右クリック</b>で 原稿へ／印／削除</td></tr>
-        <tr><td><kbd>M</kbd> / <b>📝 原稿</b></td><td>原稿パネル（Markdown）。本文をクリックで編集・<kbd>Esc</kbd>で表示に戻る</td></tr>
+        <tr><td><kbd>M</kbd> / <b>📝 原稿</b></td><td>原稿パネル（Markdown）。節の <b>✏ 編集</b> でその節だけ書き換え（大きい台本でも軽い）・<kbd>Esc</kbd>で戻る</td></tr>
         <tr><td><b>⌛ 講師</b></td><td>自分だけに見える進行メーター（上端の帯）。帯をクリックで開始／一時停止。受講者画面には出ない</td></tr>
         <tr><td><b>原稿の印</b></td><td>📍でいまのページ、シャドウ右クリックでシャドウの印。ページを開くとその印へ自動で移動</td></tr>
         <tr><td><b>下書き</b><kbd>D</kbd></td><td>書込みをクリック／範囲指定で下書きに。下書きはクリックで本描画へ・右クリックで削除</td></tr>
@@ -575,7 +598,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0909-b";
+  const BUILD = "0909-d";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -678,7 +701,6 @@ function recoveryState() {
     color: S.color, width: S.width, textSize: S.textSize,
     tool: S.sendMode ? "send" : S.shadowMode ? "shadow" : S.draftMode ? "draftMode" : S.editMode ? "edit" : S.textMode ? "text" : S.laserMode ? "laser" : "draw",
     pointerHold: S.pointerHold,
-    notesMd: S.notesMd,
     /* ページidを残す。無いと復元後に注釈・原稿の印がどのページのものか分からなくなる（元PDF1本ぶんだけ） */
     baseSourceId: S.pdfSources[0]?.id || null,
     pdfOrder: S.pdfOrder.map(p => ({ id: p.id, sourceId: p.sourceId, sourcePage: p.sourcePage })),
@@ -689,6 +711,22 @@ function scheduleRecoverySave(delay = 450) {
   clearTimeout(recoveryTimer);
   recoveryTimer = setTimeout(saveRecoverySnapshot, delay);
 }
+/* 原稿は state と別のレコードにする。打鍵のたびに全レイヤーを複製しないための分離 */
+let notesSaveTimerId = null;
+async function saveNotesSnapshot() {
+  clearTimeout(notesSaveTimerId); notesSaveTimerId = null;
+  if (!recoveryReady) return;
+  try {
+    const db = await openRecoveryDB();
+    const tx = db.transaction(RECOVERY_STORE, "readwrite");
+    recoveryPut(tx, { md: S.notesMd, savedAt: Date.now() }, "notes");
+    await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+    db.close();
+  } catch (err) { console.warn("原稿の保存に失敗しました", err); }
+}
+function scheduleNotesSave(delay = 1200) { clearTimeout(notesSaveTimerId); notesSaveTimerId = setTimeout(saveNotesSnapshot, delay); }
+function flushNotesSave() { if (notesSaveTimerId) saveNotesSnapshot(); }
+
 async function saveRecoverySnapshot() {
   if (!recoveryReady) return;
   if (recoverySaving) { recoveryAgain = true; return; }
@@ -717,6 +755,7 @@ async function restoreRecoverySnapshot() {
     const [saved, savedPdf, savedImages] = await Promise.all([
       recoveryGet(db, "state"), recoveryGet(db, "pdf"), recoveryGet(db, "images")
     ]);
+    const savedNotes = await recoveryGet(db, "notes");
     db.close();
     if (!saved || saved.version !== 1) return false;
     if (saved.hasPdf && savedPdf?.bytes && HAS_PDFJS) {
@@ -756,7 +795,7 @@ async function restoreRecoverySnapshot() {
     S.color = COLORS.includes(saved.color) ? saved.color : COLORS[0];
     S.width = Math.min(30, Math.max(1, saved.width || 4));
     S.textSize = Math.min(200, Math.max(8, saved.textSize || 28));
-    notesSetMd(saved.notesMd ?? htmlToMd(saved.notesHtml || ""));   // 0902-a はHTMLで保存していた
+    notesSetMd(savedNotes?.md ?? saved.notesMd ?? htmlToMd(saved.notesHtml || ""));   // 0909-a以前は state の中に入れていた
     imageStore.clear();
     for (const [id, dataURL] of Object.entries(savedImages || {})) registerImageWithId(id, dataURL, "operator");
     S.sendMode = saved.tool === "send"; S.shadowMode = saved.tool === "shadow"; S.draftMode = saved.tool === "draftMode";
@@ -4644,7 +4683,7 @@ addEventListener("keydown", e => {
 }, true);
 addEventListener("beforeunload", e => {
   if (!$("drop").classList.contains("hide")) return;
-  scheduleRecoverySave(0);
+  scheduleRecoverySave(0); flushNotesSave();
   e.preventDefault(); e.returnValue = "";
 });
 
@@ -4731,7 +4770,8 @@ document.addEventListener("pointerdown", e => { if (!e.target.closest("#bar .dd"
    受講者画面・iPadには一切送らない（stateに載せない）。 */
 const notesBox = $("notes"), notesEd = $("notesEd"), notesSrc = $("notesSrc");
 let notesOpen = false, notesEditing = false, notesLastKey = null, notesSeq = 0, notesFont = 18;
-let notesCaret = 0, notesRenderTimer = null, notesMirror = null, notesSaveTimer = null, notesComposing = false;
+let notesCaret = 0, notesRenderTimer = null, notesMirror = null, notesComposing = false;
+let notesSections = [], notesSecEdit = null;   // notesSecEdit: 節だけを開いて書き換えている最中の状態
 const notesEsc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const notesReRe = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /* Markdownに色は無いので、色字だけは素のHTMLで書く（この1種類だけ通す） */
@@ -4763,17 +4803,31 @@ function mdInline(text) {
 function mdToHtml(md) {
   const lines = String(md || "").split("\n");
   let html = "", para = [], list = null, quote = null, card = false, fence = null;
+  notesSections = [];
+  /* 節＝ # か ## で区切られた範囲。ここだけを小さな入力欄に載せて打てるようにする
+     （全文を1つの入力欄に入れると、12万字では1打鍵10ms級まで落ちる） */
+  const startSection = ln => {
+    if (notesSections.length) notesSections[notesSections.length - 1].b = ln - 1;
+    notesSections.push({ a: ln, b: lines.length - 1 });
+    return notesSections.length - 1;
+  };
+  const editBtn = sec => `<button type="button" class="nsecEdit" data-sec="${sec}" title="この節だけを書き換える">✏ 編集</button>`;
   const flushPara = () => { if (para.length) { html += "<p>" + para.join("<br>") + "</p>"; para = []; } };
   const flushList = () => { if (list) { html += `<${list.tag}>${list.items.join("")}</${list.tag}>`; list = null; } };
   /* 続けて書いた > 行はまとめて1つの枠にする（他のMarkdown表示と同じ。空行で枠が切れる） */
   const flushQuote = () => { if (quote) { html += `<blockquote>${quote.join("<br>")}</blockquote>`; quote = null; } };
   const flush = () => { flushPara(); flushList(); flushQuote(); };
   const closeCard = () => { flush(); if (card) { html += "</section>"; card = false; } };
-  const openCard = (title, ln) => { closeCard(); html += `<section class="ncard">` + (title != null ? `<h2 data-ln="${ln}">${title}</h2>` : ""); card = true; };
-  const ensureCard = () => { if (!card) openCard(null); };
+  const openCard = (title, ln) => {
+    closeCard();
+    const sec = startSection(ln);
+    html += `<section class="ncard" data-sec="${sec}">` + editBtn(sec) + (title != null ? `<h2 data-ln="${ln}">${title}</h2>` : "");
+    card = true;
+  };
+  const ensureCard = ln => { if (!card) openCard(null, ln); };
   /* ``` の中身は整形せずそのまま。チャットへ貼る文などをボタン1つでコピーできるようにする */
   const emitFence = () => {
-    ensureCard(); flush();
+    ensureCard(fence.ln); flush();
     html += `<div class="ncode" data-ln="${fence.ln}"><button type="button" class="ncopy" data-tip="この枠の中身をコピー">⧉ コピー</button><pre>${notesEsc(fence.lines.join("\n"))}</pre></div>`;
     fence = null;
   };
@@ -4785,11 +4839,11 @@ function mdToHtml(md) {
     let m;
     if ((m = line.match(/^(#{1,6})\s+(.*)$/))) {
       const level = m[1].length, inner = mdInline(m[2]);
-      if (level === 1) { closeCard(); html += `<h1 data-ln="${ln}">${inner}</h1>`; return; }
+      if (level === 1) { closeCard(); const sec = startSection(ln); html += `<h1 data-ln="${ln}" data-sec="${sec}">${inner}${editBtn(sec)}</h1>`; return; }
       if (level === 2) { openCard(inner, ln); return; }
-      ensureCard(); flush(); html += `<h${level} data-ln="${ln}">${inner}</h${level}>`; return;
+      ensureCard(ln); flush(); html += `<h${level} data-ln="${ln}">${inner}</h${level}>`; return;
     }
-    ensureCard();
+    ensureCard(ln);
     if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flush(); html += `<hr data-ln="${ln}">`; return; }
     if ((m = line.match(/^\s*[-*+]\s+(.*)$/))) {
       flushPara(); flushQuote(); if (list && list.tag !== "ul") flushList();
@@ -4874,7 +4928,9 @@ function notesRender() {
   notesRefreshLabels();
 }
 function notesSetMd(md) {
+  notesSecEdit = null;
   S.notesMd = String(md || "");
+  scheduleNotesSave(0);
   notesSrc.value = S.notesMd;
   notesCaret = S.notesMd.length;
   notesLastKey = null;
@@ -4886,12 +4942,11 @@ function notesChanged() {
   if (notesComposing) return;              // 日本語変換中は確定するまで何もしない
   /* 編集中は表示側が display:none。組み直しても見えないので、「表示」へ戻る時にまとめて作る */
   if (!notesEditing) { clearTimeout(notesRenderTimer); notesRenderTimer = setTimeout(notesRender, 250); }
-  /* 退避は全レイヤーの複製を伴うので、打鍵ごとではなく手が止まってから */
-  clearTimeout(notesSaveTimer);
-  notesSaveTimer = setTimeout(() => scheduleRecoverySave(0), 1500);
+  scheduleNotesSave();                     // 原稿だけを別レコードへ。資料まるごとは書き直さない
 }
-function notesFlushSave() { clearTimeout(notesSaveTimer); scheduleRecoverySave(0); }
+function notesFlushSave() { flushNotesSave(); }
 function notesSetOpen(on) {
+  if (!on) notesFinishSection();
   notesOpen = on;
   notesBox.classList.toggle("show", on);
   $("btnNotes").classList.toggle("on", on);
@@ -4902,8 +4957,11 @@ function notesSetOpen(on) {
 /* 表示⇄編集の切替。上端に見えている行を相手側でも上端に合わせ、読んでいる位置を動かさない */
 function notesSetEditing(on) {
   if (on === notesEditing) return;
+  notesFinishSection();
   const btn = $("nMode");
   if (on) {
+    /* 全文を1つの欄に載せるので、大きい原稿では打鍵が重くなる。節ごとの ✏ を勧める */
+    if (S.notesMd.length > 20000) toast("原稿が大きいので、表示に戻って節ごとの ✏ 編集 を使うと軽く打てます", 4000);
     const ln = notesPreviewTopLine();
     notesEditing = true; notesBox.classList.add("editing");
     btn.textContent = "👁 表示"; btn.dataset.tip = "整形した表示に戻す  ·  Esc";
@@ -4962,6 +5020,46 @@ function notesSrcTopLine() {
   return lo;
 }
 
+/* ---- 節ごとの編集 ----
+   12万字の台本を1つの入力欄に入れると、ブラウザが毎打鍵で全文を組み直すため
+   1打鍵6〜11ms（実測）まで落ち、日本語変換では候補窓の出し入れと重なって固まる。
+   節（# / ## 区切り）だけを小さな欄に載せれば同じ打鍵が0.7ms（実測）で済む。 */
+function notesSectionRange(sec) {
+  const range = notesSections[sec]; if (!range) return null;
+  const starts = notesLineStarts();
+  const from = starts[range.a] ?? 0;
+  const to = range.b + 1 < starts.length ? starts[range.b + 1] : S.notesMd.length;
+  return { from, to };
+}
+function notesSectionTitle(sec) {
+  const range = notesSections[sec]; if (!range) return "節を編集";
+  const first = (S.notesMd.split("\n")[range.a] || "").replace(/^#{1,6}\s*/, "").trim();
+  return first ? first.slice(0, 40) : "（見出しのない節）";
+}
+function notesEditSection(sec) {
+  const r = notesSectionRange(sec); if (!r) return;
+  notesSecEdit = { sec, head: S.notesMd.slice(0, r.from), tail: S.notesMd.slice(r.to) };
+  $("nsecTitle").textContent = notesSectionTitle(sec);
+  const ta = $("nsecSrc");
+  ta.style.fontSize = notesFont + "px";
+  ta.value = S.notesMd.slice(r.from, r.to);
+  notesBox.classList.add("secediting");
+  ta.focus(); ta.setSelectionRange(0, 0); ta.scrollTop = 0;
+}
+/* 書き終わったら表示を作り直し、その節が見えていた位置へ戻す */
+function notesFinishSection() {
+  if (!notesSecEdit) return;
+  const { sec } = notesSecEdit;
+  notesSecEdit = null;
+  notesBox.classList.remove("secediting");
+  notesSrc.value = S.notesMd;
+  flushNotesSave();
+  notesRender();
+  const el = notesEd.querySelector(`[data-sec="${sec}"]`);
+  if (el) notesEd.scrollTop = Math.max(0, el.offsetTop - 14);
+  notesLastKey = layerKey();               // 直後のページ追従で動かさない
+}
+
 /* ---- 印（マーク） ---- */
 function notesFindObject(nid) {
   if (!nid) return null;
@@ -5015,7 +5113,7 @@ function notesScrollTo(el, flash) {
 }
 /* ページが変わった時に呼ぶ。そのページの印（無ければそのページのシャドウの印）まで送る */
 function notesFollow(force) {
-  if (!notesOpen) return;
+  if (!notesOpen || notesSecEdit) return;   // 節を書き換えている最中は勝手に動かさない
   notesRefreshLabels();
   const key = layerKey();
   if (!force && key === notesLastKey) return;
@@ -5078,6 +5176,8 @@ async function notesCopyText(text) {
   } catch (_) { return false; }
 }
 notesEd.addEventListener("click", e => {
+  const secBtn = e.target.closest(".nsecEdit");
+  if (secBtn) { notesEditSection(+secBtn.dataset.sec); return; }
   const cp = e.target.closest(".ncopy");
   if (cp) {
     const text = cp.parentElement.querySelector("pre")?.textContent || "";
@@ -5095,6 +5195,22 @@ notesEd.addEventListener("click", e => {
   if (!found) return toast("このシャドウはもうありません");
   notesGotoKey(found.key).then(() => { S.selectedShadow = found.o; drawShadowSelection(); });
 });
+
+/* ---- 節の編集欄 ---- */
+$("nsecSrc").addEventListener("input", () => {
+  if (!notesSecEdit) return;
+  S.notesMd = notesSecEdit.head + $("nsecSrc").value + notesSecEdit.tail;
+  if (notesComposing) return;              // 変換中は確定するまで退避も予約しない
+  scheduleNotesSave();
+});
+$("nsecSrc").addEventListener("compositionstart", () => { notesComposing = true; });
+$("nsecSrc").addEventListener("compositionend", () => { notesComposing = false; scheduleNotesSave(); });
+$("nsecSrc").addEventListener("keydown", e => {
+  e.stopPropagation();                     // Space=ページ送り・E=全消去などに拾わせない
+  if (e.key === "Escape") notesFinishSection();
+  if (e.key === "Tab") { e.preventDefault(); document.execCommand("insertText", false, "  "); }
+});
+$("nsecDone").onclick = () => notesFinishSection();
 
 /* ---- 編集側（Markdownそのまま） ---- */
 notesSrc.addEventListener("input", notesChanged);
