@@ -273,7 +273,9 @@
     border-radius: 6px; padding: 2px 9px; font-size: 12px; font-weight: 400; cursor: pointer; }
   .nsecEdit:hover { background: #2b6cb0; color: #fff; border-color: #2b6cb0; }
   #notesEd h1 .nsecEdit { top: 0; }
-  .ncard > h2 { padding-right: 74px; }
+  .ncard > h2, #notesEd h3, #notesEd h4, #notesEd h5, #notesEd h6 { padding-right: 74px; }
+  #notesEd h3, #notesEd h4, #notesEd h5, #notesEd h6 { position: relative; }
+  #notesEd h3 .nsecEdit, #notesEd h4 .nsecEdit, #notesEd h5 .nsecEdit, #notesEd h6 .nsecEdit { top: 0; right: 0; }
   /* 節の編集欄は「表示」の中に置かない。巨大な表示の内側に入力欄を置くと、
      1打鍵ごとに周りのページごと組み直されて 0.8ms → 5ms に落ちる（実測）。
      表示を隠して入れ替える面にすることで、台本が何万字でも打鍵は軽いままになる */
@@ -531,7 +533,7 @@
         <tr><td><b>頁差込／頁削除</b></td><td>白板をいまのページの手前に差し込む／このページを削除（どちらも確認あり）</td></tr>
         <tr><td><b>セット保存／セット開く</b></td><td>PDF・下書き・iPad専用メモを1ファイル化</td></tr>
         <tr><td><b>シャドウ</b></td><td>範囲内を次回iPadだけに見える送出不能メモへ指定。<b>どのモードでも右クリック</b>で 原稿へ／印／削除</td></tr>
-        <tr><td><kbd>M</kbd> / <b>📝 原稿</b></td><td>原稿パネル（Markdown）。節の <b>✏ 編集</b> でその節だけ書き換え（大きい台本でも軽い）・<kbd>Esc</kbd>で戻る</td></tr>
+        <tr><td><kbd>M</kbd> / <b>📝 原稿</b></td><td>原稿パネル（Markdown）。<b>✏ 編集</b>＝いま読んでいる節だけを書き換える（見出しごとに区切り）・<kbd>Esc</kbd>で戻る</td></tr>
         <tr><td><b>⌛ 講師</b></td><td>自分だけに見える進行メーター（上端の帯）。帯をクリックで開始／一時停止。受講者画面には出ない</td></tr>
         <tr><td><b>原稿の印</b></td><td>📍でいまのページ、シャドウ右クリックでシャドウの印。ページを開くとその印へ自動で移動</td></tr>
         <tr><td><b>下書き</b><kbd>D</kbd></td><td>書込みをクリック／範囲指定で下書きに。下書きはクリックで本描画へ・右クリックで削除</td></tr>
@@ -598,7 +600,7 @@
 "use strict";
 
 /* 画面が古いキャッシュのままかを一目で判別するための版数。html変更時に必ず上げる */
-  const BUILD = "0909-d";
+  const BUILD = "0909-f";
 
 const HAS_PDFJS = typeof pdfjsLib !== "undefined";
 if (HAS_PDFJS) {
@@ -4807,11 +4809,15 @@ function mdToHtml(md) {
   /* 節＝ # か ## で区切られた範囲。ここだけを小さな入力欄に載せて打てるようにする
      （全文を1つの入力欄に入れると、12万字では1打鍵10ms級まで落ちる） */
   const startSection = ln => {
-    if (notesSections.length) notesSections[notesSections.length - 1].b = ln - 1;
+    const last = notesSections[notesSections.length - 1];
+    if (last && last.a === ln) return notesSections.length - 1;   // 同じ行から二重に始めない
+    if (last) last.b = ln - 1;
     notesSections.push({ a: ln, b: lines.length - 1 });
     return notesSections.length - 1;
   };
-  const editBtn = sec => `<button type="button" class="nsecEdit" data-sec="${sec}" title="この節だけを書き換える">✏ 編集</button>`;
+  const btnDone = new Set();
+  const editBtn = sec => btnDone.has(sec) ? "" : (btnDone.add(sec),
+    `<button type="button" class="nsecEdit" data-sec="${sec}" title="この節だけを書き換える">✏ 編集</button>`);
   const flushPara = () => { if (para.length) { html += "<p>" + para.join("<br>") + "</p>"; para = []; } };
   const flushList = () => { if (list) { html += `<${list.tag}>${list.items.join("")}</${list.tag}>`; list = null; } };
   /* 続けて書いた > 行はまとめて1つの枠にする（他のMarkdown表示と同じ。空行で枠が切れる） */
@@ -4841,7 +4847,10 @@ function mdToHtml(md) {
       const level = m[1].length, inner = mdInline(m[2]);
       if (level === 1) { closeCard(); const sec = startSection(ln); html += `<h1 data-ln="${ln}" data-sec="${sec}">${inner}${editBtn(sec)}</h1>`; return; }
       if (level === 2) { openCard(inner, ln); return; }
-      ensureCard(ln); flush(); html += `<h${level} data-ln="${ln}">${inner}</h${level}>`; return;
+      /* ### 以下も節の切れ目にする。1つの節を小さく保つほど打鍵が軽くなる */
+      ensureCard(ln); flush();
+      const sec = startSection(ln);
+      html += `<h${level} data-ln="${ln}" data-sec="${sec}">${inner}${editBtn(sec)}</h${level}>`; return;
     }
     ensureCard(ln);
     if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flush(); html += `<hr data-ln="${ln}">`; return; }
@@ -4955,13 +4964,22 @@ function notesSetOpen(on) {
   if (on) { notesLastKey = null; notesFollow(); }
 }
 /* 表示⇄編集の切替。上端に見えている行を相手側でも上端に合わせ、読んでいる位置を動かさない */
+/* 「✏ 編集」＝いま表示の一番上に見えている節を開く。全文を1つの入力欄に載せると
+   14万字で1打鍵16.6ms（実測）まで落ち、日本語変換が実用にならないため全文編集は使わない */
+function notesToggleEdit() {
+  if (notesSecEdit) return notesFinishSection();
+  if (!S.notesMd.trim()) return notesEditSection(0);
+  notesEditSection(notesTopSection());
+}
+function notesEnsureSection() {
+  if (!notesSecEdit) notesEditSection(notesTopSection());
+  return $("nsecSrc");
+}
 function notesSetEditing(on) {
   if (on === notesEditing) return;
   notesFinishSection();
   const btn = $("nMode");
   if (on) {
-    /* 全文を1つの欄に載せるので、大きい原稿では打鍵が重くなる。節ごとの ✏ を勧める */
-    if (S.notesMd.length > 20000) toast("原稿が大きいので、表示に戻って節ごとの ✏ 編集 を使うと軽く打てます", 4000);
     const ln = notesPreviewTopLine();
     notesEditing = true; notesBox.classList.add("editing");
     btn.textContent = "👁 表示"; btn.dataset.tip = "整形した表示に戻す  ·  Esc";
@@ -5039,6 +5057,8 @@ function notesSectionTitle(sec) {
 function notesEditSection(sec) {
   const r = notesSectionRange(sec); if (!r) return;
   notesSecEdit = { sec, head: S.notesMd.slice(0, r.from), tail: S.notesMd.slice(r.to) };
+  notesEditing = true;
+  $("nMode").textContent = "👁 表示"; $("nMode").dataset.tip = "表示に戻る  ·  Esc";
   $("nsecTitle").textContent = notesSectionTitle(sec);
   const ta = $("nsecSrc");
   ta.style.fontSize = notesFont + "px";
@@ -5050,13 +5070,14 @@ function notesEditSection(sec) {
 function notesFinishSection() {
   if (!notesSecEdit) return;
   const { sec } = notesSecEdit;
-  notesSecEdit = null;
+  notesSecEdit = null; notesEditing = false;
+  $("nMode").textContent = "✏ 編集"; $("nMode").dataset.tip = "いま読んでいる節を書き換える";
   notesBox.classList.remove("secediting");
   notesSrc.value = S.notesMd;
   flushNotesSave();
   notesRender();
   const el = notesEd.querySelector(`[data-sec="${sec}"]`);
-  if (el) notesEd.scrollTop = Math.max(0, el.offsetTop - 14);
+  if (el) notesScrollTo(el);
   notesLastKey = layerKey();               // 直後のページ追従で動かさない
 }
 
@@ -5107,9 +5128,18 @@ function notesRemapKeys(fn) {
   if (!changed) return;
   S.notesMd = next; notesSrc.value = next; notesRender(); scheduleRecoverySave();
 }
+/* カードは position:relative なので offsetTop はカード基準になる。画面外のカードは
+   組み直しを飛ばしていて座標も当てにならないため、scrollIntoView にブラウザ任せで運ばせる */
 function notesScrollTo(el, flash) {
-  notesEd.scrollTo({ top: Math.max(0, el.offsetTop - 14), behavior: "smooth" });
+  el.scrollIntoView({ block: "start" });
+  notesEd.scrollTop = Math.max(0, notesEd.scrollTop - 14);
   if (flash) { el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1000); }
+}
+/* 表示の一番上に見えている節。「✏ 編集」で開く先を決めるのに使う */
+function notesTopSection() {
+  const base = notesEd.getBoundingClientRect().top + 2;
+  for (const el of notesEd.querySelectorAll("[data-sec]")) if (el.getBoundingClientRect().bottom > base) return +el.dataset.sec;
+  return 0;
 }
 /* ページが変わった時に呼ぶ。そのページの印（無ければそのページのシャドウの印）まで送る */
 function notesFollow(force) {
@@ -5153,12 +5183,22 @@ async function notesGotoKey(key) {
 function notesInsertMarker(key) {
   if (!notesOpen) notesSetOpen(true);
   const token = `[[${key}]] `;
-  const at = Math.max(0, Math.min(notesEditing ? notesSrc.selectionStart : notesCaret, S.notesMd.length));
+  if (notesSecEdit) {                        // 節を書き換えている最中はカーソル位置へ
+    const ta = $("nsecSrc"), at = ta.selectionStart;
+    ta.value = ta.value.slice(0, at) + token + ta.value.slice(at);
+    ta.setSelectionRange(at + token.length, at + token.length);
+    ta.dispatchEvent(new Event("input")); ta.focus();
+    return;
+  }
+  /* 読んでいる節の見出しの次の行へ入れる（末尾に置いても使えないため） */
+  const sec = notesTopSection(), range = notesSections[sec], starts = notesLineStarts();
+  const headLine = range ? Math.min(range.a + 1, starts.length - 1) : 0;
+  notesCaret = starts[headLine] ?? S.notesMd.length;
+  const at = Math.max(0, Math.min(notesCaret, S.notesMd.length));
   S.notesMd = S.notesMd.slice(0, at) + token + S.notesMd.slice(at);
   notesSrc.value = S.notesMd;
   notesCaret = at + token.length;
-  scheduleRecoverySave();
-  if (notesEditing) { notesSrc.focus(); notesSrc.setSelectionRange(notesCaret, notesCaret); notesScrollSrcTo(notesCaret); return; }
+  scheduleNotesSave();
   notesRender();
   const sel = key.startsWith("#") ? `.nmark[data-nid="${CSS.escape(key.slice(1))}"]` : `.nmark[data-key="${CSS.escape(key)}"]`;
   const list = notesEd.querySelectorAll(sel);
@@ -5199,7 +5239,10 @@ notesEd.addEventListener("click", e => {
 /* ---- 節の編集欄 ---- */
 $("nsecSrc").addEventListener("input", () => {
   if (!notesSecEdit) return;
-  S.notesMd = notesSecEdit.head + $("nsecSrc").value + notesSecEdit.tail;
+  let v = $("nsecSrc").value;
+  /* 末尾の改行を消してしまうと次の見出しと同じ行に繋がってしまうので、必ず1つ残す */
+  if (notesSecEdit.tail && !v.endsWith("\n")) v += "\n";
+  S.notesMd = notesSecEdit.head + v + notesSecEdit.tail;
   if (notesComposing) return;              // 変換中は確定するまで退避も予約しない
   scheduleNotesSave();
 });
@@ -5240,41 +5283,41 @@ for (const el of [notesEd, notesSrc]) el.addEventListener("wheel", e => {
 /* ---- 見出しのボタン ---- */
 $("notesHead").addEventListener("mousedown", e => { if (e.target.closest("button, .nsw")) e.preventDefault(); });  // 押しても選択範囲を保つ
 function notesWrap(before, after = before) {
-  if (!notesEditing) notesSetEditing(true);
-  notesSrc.focus();
-  const a = notesSrc.selectionStart, b = notesSrc.selectionEnd, v = notesSrc.value;
+  const ta = notesEnsureSection();
+  ta.focus();
+  const a = ta.selectionStart, b = ta.selectionEnd, v = ta.value;
   const picked = v.slice(a, b) || "文字";
-  notesSrc.value = v.slice(0, a) + before + picked + after + v.slice(b);
-  notesSrc.setSelectionRange(a + before.length, a + before.length + picked.length);
-  notesChanged();
+  ta.value = v.slice(0, a) + before + picked + after + v.slice(b);
+  ta.setSelectionRange(a + before.length, a + before.length + picked.length);
+  ta.dispatchEvent(new Event("input"));
 }
-$("nMode").onclick = () => notesSetEditing(!notesEditing);
+$("nMode").onclick = notesToggleEdit;
 $("nBold").onclick = () => notesWrap("**");
 function notesApplyColor(c) {
-  if (!notesEditing) notesSetEditing(true);
-  notesSrc.focus();
-  let a = notesSrc.selectionStart, b = notesSrc.selectionEnd;
-  const v = notesSrc.value;
+  const ta = notesEnsureSection();
+  ta.focus();
+  let a = ta.selectionStart, b = ta.selectionEnd;
+  const v = ta.value;
   if (a === b) return notesWrap(`<span style="color:${c}">`, "</span>");
   /* 選択のすぐ外側がもう色指定なら、その指定ごと置き換える（入れ子にすると表示が壊れる） */
   const open = /<span style="color:[^">]*">$/i.exec(v.slice(0, a)), close = /^<\/span>/i.exec(v.slice(b));
   if (open && close) { a -= open[0].length; b += close[0].length; }
   const inner = v.slice(a, b).replace(MD_COLOR, "$2");
   const head = `<span style="color:${c}">`;
-  notesSrc.value = v.slice(0, a) + head + inner + "</span>" + v.slice(b);
-  notesSrc.setSelectionRange(a + head.length, a + head.length + inner.length);
-  notesChanged();
+  ta.value = v.slice(0, a) + head + inner + "</span>" + v.slice(b);
+  ta.setSelectionRange(a + head.length, a + head.length + inner.length);
+  ta.dispatchEvent(new Event("input"));
 }
 for (const sw of notesBox.querySelectorAll(".nsw")) sw.onclick = () => notesApplyColor(sw.dataset.c);
 $("nPlain").onclick = () => {
-  if (!notesEditing) notesSetEditing(true);
-  notesSrc.focus();
-  const a = notesSrc.selectionStart, b = notesSrc.selectionEnd, v = notesSrc.value;
+  const ta = notesEnsureSection();
+  ta.focus();
+  const a = ta.selectionStart, b = ta.selectionEnd, v = ta.value;
   if (a === b) return toast("書式を消したい範囲を選んでください");
   const plain = v.slice(a, b).replace(MD_COLOR, "$2").replace(/\*\*/g, "").replace(/~~/g, "").replace(/`/g, "").replace(/\*/g, "");
-  notesSrc.value = v.slice(0, a) + plain + v.slice(b);
-  notesSrc.setSelectionRange(a, a + plain.length);
-  notesChanged();
+  ta.value = v.slice(0, a) + plain + v.slice(b);
+  ta.setSelectionRange(a, a + plain.length);
+  ta.dispatchEvent(new Event("input"));
 };
 $("nSmaller").onclick = () => notesSetFont(notesFont - 2);
 $("nLarger").onclick = () => notesSetFont(notesFont + 2);
