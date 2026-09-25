@@ -15,6 +15,7 @@
   #pdfCanvas, #inkCanvas, #selectCanvas, #previewCanvas, #laserCanvas, #hoverCanvas { position: absolute; left: 0; top: 0; }
   #pdfCanvas { position: relative; display: block; }
   #inkCanvas, #selectCanvas, #previewCanvas, #laserCanvas, #hoverCanvas { pointer-events: none; }
+  #inkCanvas, #selectCanvas, #previewCanvas { z-index: 20; }   /* 書き込みはスライドに浮かべた窓（19）より手前 */
   #laserCanvas { z-index: 20; }
   #hoverCanvas { z-index: 21; }
 
@@ -94,7 +95,7 @@
   #webDropHint.show { display: flex; }
   /* ---- スライドの上に浮かべるブラウザ ----
      中身の枠が S.webFloat の位置。見出しはその上に出す（見出しは操作画面だけで、受講者には中身だけが映る） */
-  #webFloat { position: absolute; z-index: 22; display: none; flex-direction: column;
+  #webFloat { position: absolute; z-index: 19; display: none; flex-direction: column;
     box-shadow: 0 8px 28px rgba(0,0,0,.45); cursor: auto; }
   #webFloat.show { display: flex; }
   #webFloat .wfBar { height: 26px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 4px 0 10px;
@@ -109,7 +110,11 @@
   #webFloat .wfBody img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
   #webFloat .wfGrip { position: absolute; right: -9px; bottom: -9px; width: 20px; height: 20px; cursor: nwse-resize;
     background: linear-gradient(135deg, transparent 45%, #2563eb 45%); border-radius: 0 0 8px 0; }
-  #wrap.webFloatMoving #webFloat .wfBody { pointer-events: none; }   /* 動かしている間はiframeに引っかけない */
+  #wrap.webFloatMoving #webFloat .wfBody { pointer-events: none; }
+  /* 外枠は素通し。見出し・つまみはいつでも、中身はポインターの時だけ操作を受ける（ペン・文字の間は下の舞台で書き込む） */
+  #webFloat { pointer-events: none; }
+  #webFloat .wfBar, #webFloat .wfGrip, #webFloat .wfBody { pointer-events: auto; }
+  #wrap:not(.lasering) #webFloat .wfBody { pointer-events: none; }   /* 動かしている間はiframeに引っかけない */
   #webTabs .webTab.dragOver { outline: 2px solid #2563eb; outline-offset: -2px; }
   html:not(.host) .hostOnly { display: none !important; }
   html.host .chromeOnly { display: none !important; }   /* デスクトップ版では不要（本物のブラウザを直接触れる） */
@@ -135,6 +140,22 @@
   #paneHeads .paneClose { margin-left: auto; flex: none; background: none; border: 0; color: #aaa; cursor: pointer;
     font-size: 13px; padding: 2px 6px; }
   #paneHeads .paneClose:hover { color: #fff; }
+  html.host #webBar .rowNav { display: none !important; }
+  /* 枠の上の操作列 */
+  #paneHeads .phBtn { background: none; border: 0; color: #ddd; cursor: pointer; font-size: 12px; padding: 3px 7px;
+    border-radius: 5px; flex: none; white-space: nowrap; }
+  #paneHeads .phBtn:hover { background: #3a3a44; }
+  #paneHeads .phBtn:disabled { opacity: .35; cursor: default; background: none; }
+  #paneHeads .phUrlBtn { background: #333; }
+  #paneHeads .phTabs { display: flex; gap: 4px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; align-items: center; }
+  #paneHeads .phUrl { display: none; flex: 1; gap: 4px; min-width: 0; margin: 0; }
+  #paneHeads .paneHead.urlOpen .phUrl { display: flex; }
+  #paneHeads .paneHead.urlOpen .phTabs { display: none; }
+  #paneHeads .phUrl input { flex: 1; min-width: 0; background: #222; color: #eee; border: 1px solid #555; border-radius: 6px;
+    padding: 3px 8px; font-size: 12px; }
+  #paneHeads .phGo { background: #2b6cb0; color: #fff; }
+  #paneHeads .phUser { display: flex; align-items: center; gap: 5px; max-width: 120px; overflow: hidden; }
+  #paneHeads .paneHead:not(.split) .paneClose { display: none; }
   /* ブラウザのユーザー（ログインの入れ物）。タブにはユーザーの色の点を付ける */
   #webUserBtn { display: flex; align-items: center; gap: 2px; }
   .wuDot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px rgba(255,255,255,.35); }
@@ -532,14 +553,14 @@
   <div id="boardTabs" class="hostOnly"></div>
   <div id="webTabs"></div>
   <button id="webAddTab" data-tip="新しいタブ（▶や＋頁でも追加できます）">＋</button>
-  <input id="webUrl" class="webOnly" type="text" placeholder="https://… か C:\…\教材.html を貼り付け（貼ればそのまま開きます）" spellcheck="false">
-  <button id="webGo" class="webOnly" data-tip="入力したアドレスを開く（受講者画面にも同じページが出ます）">開く</button>
-  <button id="webBack" class="hostOnly webOnly" data-tip="前のページへ戻る（Alt+← / マウスの戻るボタンも可）">◀</button>
-  <button id="webFwd" class="hostOnly webOnly" data-tip="次のページへ進む（Alt+→）">▶</button>
-  <button id="webUserBtn" class="hostOnly webOnly" data-tip="このタブのユーザー。Chromeのプロフィールのようにログインを分けて、別アカウントのタブを並べられます"></button>
-  <button id="webReloadBtn" class="webOnly" data-tip="このタブを読み直す。ページ内を操作してずれた時の合わせ直しにも使う">↻</button>
+  <input id="webUrl" class="webOnly rowNav" type="text" placeholder="https://… か C:\…\教材.html を貼り付け（貼ればそのまま開きます）" spellcheck="false">
+  <button id="webGo" class="webOnly rowNav" data-tip="入力したアドレスを開く（受講者画面にも同じページが出ます）">開く</button>
+  <button id="webBack" class="hostOnly webOnly rowNav" data-tip="前のページへ戻る（Alt+← / マウスの戻るボタンも可）">◀</button>
+  <button id="webFwd" class="hostOnly webOnly rowNav" data-tip="次のページへ進む（Alt+→）">▶</button>
+  <button id="webUserBtn" class="hostOnly webOnly rowNav" data-tip="このタブのユーザー。Chromeのプロフィールのようにログインを分けて、別アカウントのタブを並べられます"></button>
+  <button id="webReloadBtn" class="webOnly rowNav" data-tip="このタブを読み直す。ページ内を操作してずれた時の合わせ直しにも使う">↻</button>
   <button id="webBrowseTog" class="webOnly chromeOnly" data-tip="ONの間はWebページを直接操作（スクロール・クリック）。ページ内の操作は受講者画面には映りません">🖱 ページ操作</button>
-  <button id="webFloatBtn" class="webOnly" data-tip="このタブをスライドの上に浮かべる（タブをPDF・白板のタブへドラッグしても同じ）">⧉ 浮かべる</button>
+  <button id="webFloatBtn" class="webOnly rowNav" data-tip="このタブをスライドの上に浮かべる（タブをPDF・白板のタブへドラッグしても同じ）">⧉ 浮かべる</button>
   <button id="webCapBtn" class="webOnly chromeOnly" data-tip="別ウィンドウ（本物のChatGPT等）の映像を受講者画面へ流す。埋め込みを拒否するサイトはこちらで見せる">📺 画面共有</button>
 </div>
 
@@ -3364,7 +3385,7 @@ function hostPostWeb() {
     const f = S.webFloat;
     const rect = { x: r.left + f.x * r.width, y: r.top + f.y * r.height, w: f.w * r.width, h: f.h * r.height };
     const on = !passive;
-    const show = on && !dragging && !document.hidden && hostStageUncovered(rect);
+    const show = on && S.laserMode && !dragging && !document.hidden && hostStageUncovered(rect);
     msg = { t: "web", on, show, drag: dragging, dpr: window.devicePixelRatio || 1, mode: "float",
       cover: show || !on ? "" : hostCoverWhy, rect, tabs, active: f.id, split: null };
   } else {
@@ -3452,6 +3473,7 @@ if (HOST) {
     if (m.t === "hostHistory") {
       hostHistory.set(m.id, { back: !!m.back, fwd: !!m.fwd });
       if (m.id === S.webActive) updateHostHistoryButtons();
+      syncPaneHook();
       return;
     }
     if (m.t === "hostNav") {
@@ -4218,7 +4240,8 @@ function closeWebUserMenu() {
   $("webUserMenu").classList.remove("show");
   hostPostWeb();
 }
-function openWebUserMenu() {
+let webUserAnchor = null;
+function openWebUserMenu(anchor) {
   const menu = $("webUserMenu"), tab = activeWebTab();
   if (webUserMenuOpen) return closeWebUserMenu();
   if (!tab || tab.cap) return;
@@ -4248,16 +4271,17 @@ function openWebUserMenu() {
     for (const t of S.webTabs) if (t.profile === cur.id) { t.profile = ""; hostTitles.delete(t.id); hostHistory.delete(t.id); hostSnaps.delete(t.id); }
     webChanged();
   });
-  const r = $("webUserBtn").getBoundingClientRect();
+  webUserAnchor = anchor || $("webUserBtn");
+  const r = webUserAnchor.getBoundingClientRect();
   menu.style.left = Math.max(8, Math.min(innerWidth - 260, r.left)) + "px";
   menu.style.top = (r.bottom + 6) + "px";
   menu.classList.add("show");
   webUserMenuOpen = true;
   hostPostWeb();        // メニューが本物のブラウザ窓の下に隠れないよう、開いている間はブラウザ窓を退避させる
 }
-$("webUserBtn").addEventListener("click", e => { e.stopPropagation(); openWebUserMenu(); });
+$("webUserBtn").addEventListener("click", e => { e.stopPropagation(); openWebUserMenu($("webUserBtn")); });
 document.addEventListener("pointerdown", e => {
-  if (webUserMenuOpen && !$("webUserMenu").contains(e.target) && e.target !== $("webUserBtn") && !$("webUserBtn").contains(e.target)) closeWebUserMenu();
+  if (webUserMenuOpen && !$("webUserMenu").contains(e.target) && !(webUserAnchor && webUserAnchor.contains(e.target))) closeWebUserMenu();
 }, true);
 
 function webTabLabel(tab) {
@@ -4317,7 +4341,71 @@ function renderBoardTabs() {
 }
 /* ---------- デスクトップ版：分割中は左右それぞれの枠の上に見出し（タブ列）を付ける ---------- */
 const PANE_HEAD_H = 30;
-const paneHeadsShown = () => HOST && S.mode === "web" && !!S.webSplit;
+const paneHeadsShown = () => HOST && S.mode === "web";
+/* ---------- デスクトップ版：ブラウザの表示枠のすぐ上の操作列 ----------
+   左から「🔗 URL」「◀ ▶ ↻」、分割中はその枠のタブ、右端に「👤 ユーザー」「⧉ 浮かべる」（分割中は「✕」も）。
+   URL欄は、新しいタブ（まだ何も開いていない）の時と「🔗 URL」を押した時だけ出し、サイトが開いたら閉じる。
+   1画面の時は枠1つ分（舞台の幅いっぱい）、分割中は左右それぞれの枠の幅で並べる。 */
+let webUrlOpen = "";                       // URL欄を開いている枠（"a" | "b" | ""）
+const paneTabId = g => S.webSplit ? S.webSplit[g] : S.webActive;
+function focusPane(g) {
+  const id = paneTabId(g);
+  if (id && S.webActive !== id) { S.webActive = id; updateWebBar(); }
+}
+function paneUrlInput(g) { return document.querySelector(`#paneHeads .paneHead[data-group="${g}"] .phUrl input`); }
+function toggleWebUrl(g) {
+  webUrlOpen = webUrlOpen === g ? "" : g;
+  syncPaneHeads();
+  if (webUrlOpen) paneUrlInput(g)?.focus();
+}
+/* 新しいタブを開いた時など、今の枠のURL欄に入力できるようにする */
+function focusWebUrl() {
+  if (!HOST) return $("webUrl").focus();
+  const g = S.webSplit && webGroupOf(S.webActive) === "b" ? "b" : "a";
+  syncPaneHeads();
+  setTimeout(() => paneUrlInput(g)?.focus(), 0);
+}
+function buildPaneHead(head, g) {
+  head.innerHTML = "";
+  const btn = (cls, text, title, fn) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "phBtn " + cls; b.textContent = text; b.title = title;
+    b.onclick = fn;
+    head.appendChild(b);
+    return b;
+  };
+  btn("phUrlBtn", "🔗 URL", "URLを入力してこのタブで開く", () => { focusPane(g); toggleWebUrl(g); });
+  btn("phBack", "◀", "前のページへ戻る（Alt+← も可）", () => { focusPane(g); hostGo(-1); });
+  btn("phFwd", "▶", "次のページへ進む（Alt+→ も可）", () => { focusPane(g); hostGo(1); });
+  btn("phReload", "↻", "このタブを読み直す", () => { focusPane(g); webReload(); });
+  const form = document.createElement("form");
+  form.className = "phUrl";
+  const input = document.createElement("input");
+  input.type = "text"; input.spellcheck = false;
+  input.placeholder = "https://… か C:\\…\\教材.html を貼り付け（貼ればそのまま開きます）";
+  const go = document.createElement("button");
+  go.type = "submit"; go.className = "phBtn phGo"; go.textContent = "開く";
+  form.append(input, go);
+  head.appendChild(form);
+  const open = () => { focusPane(g); if (input.value.trim()) { webNavigate(input.value); input.blur(); } };
+  form.onsubmit = e => { e.preventDefault(); open(); };
+  input.addEventListener("keydown", e => {
+    e.stopPropagation();                          // 入力中の文字をショートカットに拾わせない
+    if (e.key === "Escape") { webUrlOpen = ""; input.blur(); syncPaneHeads(); }
+  });
+  input.addEventListener("paste", () => setTimeout(open, 0));   // 貼ったらそのまま開く
+  input.addEventListener("focus", () => { focusPane(g); input.select(); });
+  const tabs = document.createElement("div");
+  tabs.className = "phTabs";
+  head.appendChild(tabs);
+  btn("phUser", "", "このタブのユーザー（ユーザーごとにログインが分かれます）", e => { e.stopPropagation(); focusPane(g); openWebUserMenu(e.currentTarget); });
+  btn("phFloat", "⧉", "このタブをスライドの上に浮かべる（PDF・白板のタブへドラッグしても同じ）", () => {
+    const id = paneTabId(g);
+    if (id) floatWebTab(id, { x: .55, y: .08, w: .42, h: .42 });
+  });
+  btn("paneClose", "✕", "この枠を閉じて1画面に戻す（タブはもう一方の枠へ移ります）", () => closeWebPane(g));
+  head.dataset.built = "1";
+}
 function syncPaneHeads() {
   const box = $("paneHeads"), on = paneHeadsShown();
   box.classList.toggle("show", on);
@@ -4326,20 +4414,29 @@ function syncPaneHeads() {
   Object.assign(box.style, { left: r.left + "px", top: (r.top - PANE_HEAD_H - 2) + "px", width: r.width + "px" });
   ["a", "b"].forEach((g, i) => {
     const head = box.querySelector(`.paneHead[data-group="${g}"]`), p = panes[i];
+    head.style.display = p ? "" : "none";
     if (!p) return;
+    if (!head.dataset.built) buildPaneHead(head, g);
     Object.assign(head.style, { left: p.box.left + "px", width: p.box.width + "px" });
-    head.classList.toggle("focus", S.webActive === S.webSplit[g]);
+    const id = paneTabId(g), tab = S.webTabs.find(t => t.id === id);
+    head.classList.toggle("split", !!S.webSplit);
+    head.classList.toggle("focus", !!S.webSplit && S.webActive === id);
+    head.classList.toggle("urlOpen", !!tab && !tab.cap && (webUrlOpen === g || !tab.url));
+    const input = head.querySelector(".phUrl input");
+    if (document.activeElement !== input) input.value = tab?.url || "";
+    const h = hostHistory.get(id) || {};
+    head.querySelector(".phBack").disabled = !h.back;
+    head.querySelector(".phFwd").disabled = !h.fwd;
+    const ub = head.querySelector(".phUser"), u = webUserOf(tab);
+    ub.innerHTML = "";
+    ub.append(webUserDot(u), document.createTextNode(u.name));
     if (webDrag) return;               // ドラッグ中は作り直さない（掴んでいるタブが消えるとドラッグが途切れる）
-    head.innerHTML = "";
-    for (const id of webGroupIds(g)) {
-      const tab = S.webTabs.find(t => t.id === id);
-      head.appendChild(makeWebTabButton(tab, webTabLabel(tab), S.webSplit[g] === id));
+    const tabsBox = head.querySelector(".phTabs");
+    tabsBox.innerHTML = "";
+    if (S.webSplit) for (const tid of webGroupIds(g)) {
+      const t = S.webTabs.find(x => x.id === tid);
+      tabsBox.appendChild(makeWebTabButton(t, webTabLabel(t), S.webSplit[g] === tid));
     }
-    const x = document.createElement("button");
-    x.className = "paneClose"; x.textContent = "✕";
-    x.title = "この枠を閉じて1画面に戻す（タブはもう一方の枠へ移ります）";
-    x.onclick = () => closeWebPane(g);
-    head.appendChild(x);
   });
 }
 function closeWebPane(g) {
@@ -4415,7 +4512,7 @@ async function addWebTab(url = "") {
   S.webActive = tab.id;
   if (S.mode !== "web") await setMode("web");
   else await webChanged();
-  if (!tab.url) $("webUrl").focus();
+  if (!tab.url) focusWebUrl();
 }
 async function closeWebTab(id) {
   const i = S.webTabs.findIndex(t => t.id === id);
@@ -4459,6 +4556,7 @@ async function webNavigate(raw) {
   if (!tab || tab.cap) return addWebTab(url);   // 画面共有タブは上書きせず新しいタブで開く
   tab.url = url; tab.local = isLocalPathInput(input) ? input : null;   // ↻での再登録用に元のパスを覚える
   tab.nav = (tab.nav || 0) + 1;
+  webUrlOpen = "";                     // サイトを開いたらURL欄は閉じる（「🔗 URL」でまた開ける）
   await webChanged();
 }
 async function webReload() {
@@ -4515,7 +4613,7 @@ async function setMode(m) {
   if (HOST && m === "web" && !S.laserMode && !S.webBrowse) setLaserMode(true);
   toast(m === "wb" ? "ホワイトボード" : m === "bb" ? "黒板"
       : m === "web" ? "ブラウザモード（タブ切替・URL変更で書き込みは消えます）" : "PDF");
-  if (m === "web" && !activeWebTab()?.url) $("webUrl").focus();
+  if (m === "web" && !activeWebTab()?.url) focusWebUrl();
 }
 
 function clearPage() {
