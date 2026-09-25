@@ -2,6 +2,8 @@ node_modules/
 
 # ローカル配布用バイナリと世代バックアップ
 server*.exe
+PDF-Presenter.exe
+BackUp/
 pdf-presentのバックアップ.html
 
 # 利用者が作成するプレゼンデータ／書き出し画像
@@ -14,3 +16,7 @@ whiteboard-*.png
 .DS_Store
 Thumbs.db
 .vscode/
+
+# デスクトップ版のビルド出力
+host/bin/
+host/obj/

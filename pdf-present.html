@@ -71,6 +71,87 @@
   #webFrames video { position: absolute; left: 0; top: 0; width: 1280px; height: 720px;
     display: none; background: #000; object-fit: contain; transform-origin: 0 0; }
   #webFrames video.active { display: block; }
+  /* デスクトップ版：書き込み中に敷く下絵。本物のページは exe のブラウザ窓が舞台に重なって出す */
+  #webFrames img.hostSnap { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: none;
+    background: #fff; object-fit: cover; object-position: left top; }
+  #webFrames img.hostSnap.active { display: block; }
+  /* ---- 2画面分割 ----
+     タブをChromeやVS Codeのように舞台の左右へドラッグして落とすと、真ん中に境界線が立って
+     2つのタブを同時に映せる。境界線はドラッグで幅を変えられ、クリックで分割を解く。 */
+  #webDivider { position: absolute; top: 0; height: 100%; width: 10px; margin-left: -5px;
+    display: none; cursor: col-resize; z-index: 20; }
+  #webDivider.show { display: block; }
+  #webDivider::after { content: ""; position: absolute; left: 4px; top: 0; width: 2px; height: 100%;
+    background: rgba(0,0,0,.25); }
+  #webDivider:hover::after, #webDivider.dragging::after { background: #2563eb; }
+  /* ドラッグ中だけ舞台全面に敷く受け皿。iframe・本物のブラウザ窓にドロップを取られないようにする */
+  #webDropCatch { position: absolute; inset: 0; z-index: 23; display: none; }
+  #wrap.webDragging #webDropCatch { display: block; }
+  #webDropHint { position: absolute; top: 0; left: 0; height: 100%; width: 50%; display: none; z-index: 24;
+    background: rgba(37,99,235,.28); border: 3px solid #2563eb; box-sizing: border-box;
+    pointer-events: none; align-items: center; justify-content: center;
+    color: #1e3a8a; font: 700 18px system-ui, sans-serif; text-shadow: 0 0 6px #fff; }
+  #webDropHint.show { display: flex; }
+  /* ---- スライドの上に浮かべるブラウザ ----
+     中身の枠が S.webFloat の位置。見出しはその上に出す（見出しは操作画面だけで、受講者には中身だけが映る） */
+  #webFloat { position: absolute; z-index: 22; display: none; flex-direction: column;
+    box-shadow: 0 8px 28px rgba(0,0,0,.45); cursor: auto; }
+  #webFloat.show { display: flex; }
+  #webFloat .wfBar { height: 26px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 4px 0 10px;
+    background: #1d4ed8; color: #fff; font-size: 12px; border-radius: 8px 8px 0 0; cursor: move; user-select: none;
+    margin: 0 -3px 3px; }
+  #webFloat .wfBar span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #webFloat .wfBar button { background: none; border: 0; color: #cbd5e1; font-size: 15px; cursor: pointer; padding: 0 5px; }
+  #webFloat .wfBar button:hover { color: #fff; }
+  #webFloat .wfBody { flex: 1; position: relative; overflow: hidden; background: #fff; outline: 3px solid #2563eb; }
+  #webFloat .wfBody iframe, #webFloat .wfBody video { position: absolute; left: 0; top: 0; border: 0;
+    transform-origin: 0 0; background: #fff; }
+  #webFloat .wfBody img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
+  #webFloat .wfGrip { position: absolute; right: -9px; bottom: -9px; width: 20px; height: 20px; cursor: nwse-resize;
+    background: linear-gradient(135deg, transparent 45%, #2563eb 45%); border-radius: 0 0 8px 0; }
+  #wrap.webFloatMoving #webFloat .wfBody { pointer-events: none; }   /* 動かしている間はiframeに引っかけない */
+  #webTabs .webTab.dragOver { outline: 2px solid #2563eb; outline-offset: -2px; }
+  html:not(.host) .hostOnly { display: none !important; }
+  html.host .chromeOnly { display: none !important; }   /* デスクトップ版では不要（本物のブラウザを直接触れる） */
+  /* ---- デスクトップ版のタブ列：PDF・白板・黒板とブラウザのページを1本に並べる ---- */
+  #webBar.boardMode .webOnly { display: none !important; }
+  #boardTabs { display: flex; gap: 4px; padding-right: 8px; margin-right: 2px; border-right: 1px solid #555; }
+  #boardTabs:empty { display: none; }
+  #boardTabs .webTab, #paneHeads .webTab { display: flex; align-items: center; gap: 6px; background: #333; color: #ddd;
+    border: 0; border-radius: 6px; padding: 4px 8px; font-size: 12px; cursor: pointer; white-space: nowrap; }
+  #boardTabs .webTab.on, #paneHeads .webTab.on { background: #2b6cb0; color: #fff; }
+  #paneHeads .webTab .x { color: #aaa; padding: 0 2px; }
+  #paneHeads .webTab .x:hover { color: #fff; }
+  .webTab.dropFloat { outline: 2px dashed #f59e0b; outline-offset: -2px; }
+  #webBar.floatDock { outline: 3px dashed #f59e0b; outline-offset: 2px; }
+  /* 分割中の左右の枠の見出し。舞台のすぐ上に、それぞれの枠の幅で並べる */
+  #paneHeads { position: fixed; z-index: 45; display: none; height: 30px; pointer-events: none; user-select: none; }
+  #paneHeads.show { display: block; }
+  #paneHeads .paneHead { position: absolute; top: 0; height: 30px; display: flex; gap: 4px; align-items: center;
+    overflow-x: auto; overflow-y: hidden; background: var(--ui-bg); border-radius: 8px 8px 0 0; padding: 0 6px;
+    box-sizing: border-box; pointer-events: auto; scrollbar-width: none; }
+  #paneHeads .paneHead.focus { box-shadow: inset 0 -2px 0 #3b82f6; }
+  #paneHeads .paneHead.dropTarget { outline: 2px dashed #2563eb; outline-offset: -2px; }
+  #paneHeads .paneClose { margin-left: auto; flex: none; background: none; border: 0; color: #aaa; cursor: pointer;
+    font-size: 13px; padding: 2px 6px; }
+  #paneHeads .paneClose:hover { color: #fff; }
+  /* ブラウザのユーザー（ログインの入れ物）。タブにはユーザーの色の点を付ける */
+  #webUserBtn { display: flex; align-items: center; gap: 2px; }
+  .wuDot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px rgba(255,255,255,.35); }
+  .wuDot.small { width: 8px; height: 8px; }
+  #webUserMenu { position: fixed; z-index: 70; display: none; flex-direction: column; min-width: 240px; background: #26262e;
+    border: 1px solid #444; border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+  #webUserMenu.show { display: flex; }
+  #webUserMenu .wuHead { color: #9a9aa4; font-size: 11px; padding: 6px 10px 4px; }
+  #webUserMenu button { background: none; border: 0; color: #eee; text-align: left; padding: 7px 10px; border-radius: 6px;
+    cursor: pointer; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  #webUserMenu button:hover { background: #3a3a44; }
+  #webUserMenu button.on { background: #1e3a5f; }
+  #webUserMenu hr { border: 0; border-top: 1px solid #444; margin: 4px 2px; }
+  #webBar button:disabled { opacity: .35; cursor: default; }
+  /* 原稿の中のURL。クリックで埋め込みブラウザに開く */
+  a.nlink { color: #2563eb; text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
+  a.nlink:hover { color: #1d4ed8; }
   /* ページ操作モード：キャンバスを素通しにしてiframeを直接触れるようにする */
   #wrap.webBrowsing #pdfCanvas { pointer-events: none; }
   #wrap.webBrowsing { cursor: auto; }
@@ -87,6 +168,7 @@
   #webTabs .webTab { display: flex; align-items: center; gap: 6px; background: #333; color: #ddd;
     border: 0; border-radius: 6px; padding: 4px 8px; font-size: 12px; cursor: pointer; white-space: nowrap; }
   #webTabs .webTab.on { background: #2b6cb0; color: #fff; }
+  #webTabs .webTab .webTabSide { color: #7dd3fc; font-size: 11px; }
   #webTabs .webTab .x { color: #aaa; padding: 0 2px; }
   #webTabs .webTab .x:hover { color: #fff; }
   #webBar input { width: 300px; background: #222; color: #eee; border: 1px solid #555;
@@ -304,9 +386,11 @@
   /* ``` の枠：チャットに貼る文などを置く。右上のボタンで中身をそのままコピー */
   #notesEd .ncode { position: relative; background: #f3f4f6; border: 1px solid #e3e6eb; border-radius: 8px;
     padding: 10px 12px 10px 12px; margin: 0 0 .8em; }
+  /* コピーボタンは右上に回り込みで置く。ボタンの横の行だけが避け、それより下の行は枠の右端まで使う
+     （全行の右を空けると、幅の狭い原稿パネルでは途中で折り返して読みにくくなる） */
   #notesEd .ncode pre { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; font-family: inherit;
-    font-size: .95em; line-height: 1.65; padding-right: 96px; }
-  #notesEd .ncopy { position: absolute; top: 6px; right: 6px; background: #fff; color: #374151; border: 1px solid #d5d9e0;
+    font-size: .95em; line-height: 1.65; }
+  #notesEd .ncopy { float: right; margin: -4px -6px 4px 10px; position: relative; background: #fff; color: #374151; border: 1px solid #d5d9e0;
     border-radius: 6px; padding: 3px 9px; font-size: 12px; cursor: pointer; }
   #notesEd .ncopy:hover { background: #2b6cb0; color: #fff; border-color: #2b6cb0; }
   #notesEd .ncopy.done { background: #16a34a; color: #fff; border-color: #16a34a; }
@@ -337,6 +421,14 @@
     <canvas id="previewCanvas"></canvas>
     <canvas id="laserCanvas"></canvas>
     <canvas id="hoverCanvas"></canvas>
+    <div id="webFloat">
+      <div class="wfBar"><span id="wfTitle"></span><button id="wfExpand" title="ブラウザモードで大きく開く（見出しのダブルクリックでも）">⤢</button><button id="wfClose" title="閉じる（タブはブラウザモードに残ります）">×</button></div>
+      <div class="wfBody"></div>
+      <div class="wfGrip" title="ドラッグで大きさを変える"></div>
+    </div>
+    <div id="webDropCatch"></div>
+    <div id="webDropHint"></div>
+    <div id="webDivider" data-tip="ドラッグで幅を調整・クリックで分割解除"></div>
     <div id="textbox" contenteditable="true" spellcheck="false"></div>
   </div>
 </div>
@@ -437,14 +529,22 @@
 </div>
 
 <div id="webBar">
+  <div id="boardTabs" class="hostOnly"></div>
   <div id="webTabs"></div>
   <button id="webAddTab" data-tip="新しいタブ（▶や＋頁でも追加できます）">＋</button>
-  <input id="webUrl" type="text" placeholder="https://… か C:\…\教材.html を貼り付け（貼ればそのまま開きます）" spellcheck="false">
-  <button id="webGo" data-tip="入力したアドレスを開く（受講者画面にも同じページが出ます）">開く</button>
-  <button id="webReloadBtn" data-tip="このタブを読み直す。ページ内を操作してずれた時の合わせ直しにも使う">↻</button>
-  <button id="webBrowseTog" data-tip="ONの間はWebページを直接操作（スクロール・クリック）。ページ内の操作は受講者画面には映りません">🖱 ページ操作</button>
-  <button id="webCapBtn" data-tip="別ウィンドウ（本物のChatGPT等）の映像を受講者画面へ流す。埋め込みを拒否するサイトはこちらで見せる">📺 画面共有</button>
+  <input id="webUrl" class="webOnly" type="text" placeholder="https://… か C:\…\教材.html を貼り付け（貼ればそのまま開きます）" spellcheck="false">
+  <button id="webGo" class="webOnly" data-tip="入力したアドレスを開く（受講者画面にも同じページが出ます）">開く</button>
+  <button id="webBack" class="hostOnly webOnly" data-tip="前のページへ戻る（Alt+← / マウスの戻るボタンも可）">◀</button>
+  <button id="webFwd" class="hostOnly webOnly" data-tip="次のページへ進む（Alt+→）">▶</button>
+  <button id="webUserBtn" class="hostOnly webOnly" data-tip="このタブのユーザー。Chromeのプロフィールのようにログインを分けて、別アカウントのタブを並べられます"></button>
+  <button id="webReloadBtn" class="webOnly" data-tip="このタブを読み直す。ページ内を操作してずれた時の合わせ直しにも使う">↻</button>
+  <button id="webBrowseTog" class="webOnly chromeOnly" data-tip="ONの間はWebページを直接操作（スクロール・クリック）。ページ内の操作は受講者画面には映りません">🖱 ページ操作</button>
+  <button id="webFloatBtn" class="webOnly" data-tip="このタブをスライドの上に浮かべる（タブをPDF・白板のタブへドラッグしても同じ）">⧉ 浮かべる</button>
+  <button id="webCapBtn" class="webOnly chromeOnly" data-tip="別ウィンドウ（本物のChatGPT等）の映像を受講者画面へ流す。埋め込みを拒否するサイトはこちらで見せる">📺 画面共有</button>
 </div>
+
+<div id="webUserMenu"></div>
+<div id="paneHeads"><div class="paneHead" data-group="a"></div><div class="paneHead" data-group="b"></div></div>
 
 <div id="inst" title="">
   <span id="instName">講師タイマー</span>
@@ -493,12 +593,15 @@
 
 <div id="timerPop">
   <canvas id="timerFace" width="300" height="300" style="width:150px;height:150px"></canvas>
-  <div id="timerDigits">5:00</div>
+  <div id="timerDigits">0:00</div>
+  <div class="timerRow" data-tip="押すたびに今の設定へ足されます（10分を2回押すと20分）">
+    <button data-timermin="1">+1分</button>
+    <button data-timermin="3">+3分</button>
+    <button data-timermin="5">+5分</button>
+    <button data-timermin="10">+10分</button>
+    <button data-timermin="60">+60分</button>
+  </div>
   <div class="timerRow">
-    <button data-timermin="1">1分</button>
-    <button data-timermin="3">3分</button>
-    <button data-timermin="5">5分</button>
-    <button data-timermin="10">10分</button>
     <button id="timerMinus" data-tip="1分減らす（動作中も使えます）">−1分</button>
     <button id="timerPlus" data-tip="1分増やす（動作中も使えます）">＋1分</button>
   </div>
@@ -632,6 +735,8 @@ const S = {
      navはタブ内での読み直し回数。増えるとdisplay側も同じタブを読み直す。 */
   webTabs: [],                 // [{id, url, nav}]
   webActive: null, webBrowse: false,
+  webSplit: null,
+  webFloat: null,               // スライドの上に浮かべたブラウザ {id, x, y, w, h}（中身の枠、舞台に対する0〜1）               // null=単一表示。分割中は {a, b, ratio}（aが左・bが右、ratioはaの幅の割合）
   webReturn: null,             // ブラウザモードに入る前にいたボード。下見の「戻る」の戻り先
   layers: {},                  // キー -> オブジェクト配列
   draftLayers: {},             // 保存済み下書き。Windowsには描かずiPadだけへ送る
@@ -698,7 +803,9 @@ function recoveryState() {
     mode: S.mode, pdfPage: S.pdfPage, pdfPages: S.pdfPages,
     wbPage: S.wbPage, wbPages: S.wbPages, bbPage: S.bbPage, bbPages: S.bbPages,
     /* 画面共有タブは復元してもMediaStreamが戻らないため残さない */
-    webTabs: S.webTabs.filter(t => !t.cap).map(t => ({ id: t.id, url: t.url, local: t.local || null })), webActive: S.webActive,
+    webTabs: S.webTabs.filter(t => !t.cap).map(t => ({ id: t.id, url: t.url, local: t.local || null, profile: t.profile || "" })), webActive: S.webActive,
+    webSplit: S.webSplit ? { a: S.webSplit.a, b: S.webSplit.b, ratio: S.webSplit.ratio, bTabs: [...S.webSplit.bTabs] } : null,
+    webFloat: S.webFloat ? { ...S.webFloat } : null,
     layers: cloneJSON(S.layers), draftLayers: cloneJSON(S.draftLayers), memoLayers: cloneJSON(S.memoLayers),
     color: S.color, width: S.width, textSize: S.textSize,
     tool: S.sendMode ? "send" : S.shadowMode ? "shadow" : S.draftMode ? "draftMode" : S.editMode ? "edit" : S.textMode ? "text" : S.laserMode ? "laser" : "draw",
@@ -788,8 +895,16 @@ async function restoreRecoverySnapshot() {
     S.bbPage = Math.max(1, Math.min(saved.bbPage || 1, S.bbPages));
     /* ブラウザモードのタブ一覧（用意したURL）は復元する。書き込みは復元しない
        （再読込＝ページ移動なのでリセットの約束どおり消える） */
-    S.webTabs = (saved.webTabs || []).filter(t => !t.cap).map(t => ({ id: t.id || newWebTabId(), url: t.url || "", local: t.local || null, nav: 0 }));
+    S.webTabs = (saved.webTabs || []).filter(t => !t.cap).map(t => ({ id: t.id || newWebTabId(), url: t.url || "", local: t.local || null, nav: 0, profile: t.profile || "" }));
     S.webActive = S.webTabs.some(t => t.id === saved.webActive) ? saved.webActive : (S.webTabs[0]?.id || null);
+    /* 分割（左右の枠とタブの割り当て・幅）と、スライドに浮かべた窓を元に戻す */
+    {
+      const ids = new Set(S.webTabs.map(t => t.id)), sp = saved.webSplit, fl = saved.webFloat;
+      S.webFloat = fl && ids.has(fl.id) ? { id: fl.id, ...clampFloat(fl) } : null;
+      S.webSplit = sp && Array.isArray(sp.bTabs)
+        ? { a: sp.a, b: sp.b, ratio: Math.max(.15, Math.min(.85, +sp.ratio || .5)), bTabs: sp.bTabs.filter(id => ids.has(id)) } : null;
+      normalizeWebGroups();
+    }
     webResetInk();
     S.mode = saved.mode === "wb" ? "wb" : saved.mode === "bb" ? "bb"
       : (saved.mode === "web" && S.webTabs.length) ? "web" : (S.doc ? "pdf" : "wb");
@@ -1166,7 +1281,10 @@ function broadcastState() {
       memos: [...memoObjs().map(o => ({ ...o, _editLayer:"memo" })), ...live.filter(o => o.shadow).map(o => ({ ...o, _editLayer:"live" }))],
       stageW: S.w, stageH: S.h, build: BUILD,
       /* ブラウザモード：displayは同じタブ構成のiframeを開く。undefinedならJSONから消える */
-      web: S.mode === "web" ? { tabs: S.webTabs.map(t => ({ id: t.id, url: t.url, nav: t.nav || 0, cap: t.cap || undefined })), active: S.webActive } : undefined,
+      web: S.mode === "web" ? { tabs: S.webTabs.map(t => ({ id: t.id, url: t.url, nav: t.nav || 0, cap: t.cap || undefined })), active: S.webActive, split: S.webSplit } : undefined,
+      /* スライドの上に浮かべたブラウザ：displayは同じ位置に同じページを出す */
+      float: floatShown() ? (() => { const f = S.webFloat, t = S.webTabs.find(x => x.id === f.id);
+        return { id: f.id, url: t.url || "", nav: t.nav || 0, x: f.x, y: f.y, w: f.w, h: f.h }; })() : undefined,
       pid: PID, born: BORN,
     }));
     syncDisplayPdf();
@@ -1453,7 +1571,12 @@ function barReserve() {
   return bar.offsetHeight + 24;      // bottom:14px ＋ スライドとのすき間10px
 }
 /* ブラウザモード中は上部のタブバーぶんも空ける */
-function webBarReserve() { return S.mode === "web" ? ($("webBar").offsetHeight || 40) + 12 : 0; }
+function webBarReserve() {
+  let host = false, heads = false;
+  try { host = HOST; heads = paneHeadsShown(); } catch (_) {}   // 起動直後で未定義のうちは従来どおり
+  if (S.mode !== "web" && !host) return 0;
+  return ($("webBar").offsetHeight || 40) + 12 + (heads ? PANE_HEAD_H + 4 : 0);
+}
 function applyBarReserve() {
   stage.style.paddingBottom = barReserve() + "px";
   stage.style.paddingTop = (webBarReserve() + instReserve()) + "px";
@@ -1479,6 +1602,8 @@ async function layout() {
   return { w, h: Math.floor(w * 9 / 16) };
 }
 
+/* 舞台の大きさが決まった後に呼ぶ（ブラウザの分割・浮かべた枠の置き直し）。中身は後ろのブラウザ節で入れる */
+let afterLayout = () => {}, syncFloatHook = () => {}, syncPaneHook = () => {}, inkHook = () => {};
 function sizeCanvases(w, h) {
   const dpr = window.devicePixelRatio || 1;
   S.w = w; S.h = h; S.dpr = dpr;
@@ -1493,6 +1618,7 @@ function sizeCanvases(w, h) {
   for (const ctx of [pctx, ictx, vctx]) {
     ctx.lineCap = "round"; ctx.lineJoin = "round";
   }
+  afterLayout();
 }
 
 async function paintBackground(ctx, w, h) {
@@ -1684,6 +1810,7 @@ function redraw() {
   clearCtx(ictx, inkC);
   paintLayerInk(ictx, layerKey());
   if (S.shadowMode) drawShadowSelection(); else if (S.editMode) drawEditSelection(); else drawImageSelection();
+  inkHook();          // デスクトップ版：本物のブラウザ窓の上にも同じ書き込みを出す
 }
 
 /* シャドウ（iPad専用メモ）は資料の上に半透明で重ねると下の図や文字と混ざって読めなかった。
@@ -3184,6 +3311,160 @@ const WEB_VIEW_W = 1280, WEB_VIEW_H = 720;
 let webTabSeq = 0;
 const newWebTabId = () => "wt" + Date.now().toString(36) + (++webTabSeq);
 const activeWebTab = () => S.webTabs.find(t => t.id === S.webActive) || null;
+
+/* ---------- デスクトップ版（PDF-Presenter.exe）との連携 ----------
+   exe の WebView2 で開かれた時だけ有効。ブラウザモードのタブは iframe ではなく exe 側の
+   本物のブラウザで開き、ポインタ／ページ操作の間は舞台の真上に重ねて直接触らせる。
+   受講者画面へは exe が同じ窓を DWM で写すので、ここからは映像を送らない。
+   書き込み中はブラウザ窓が退避するため、退避直前に撮った下絵（hostSnap）を舞台に敷く。 */
+const HOST = !!(window.chrome && window.chrome.webview) && /[?&]host=1\b/.test(location.search);
+const hostTitles = new Map();                 // tabId -> ページのタイトル（タブ名に使う）
+const hostHistory = new Map();                // tabId -> { back, fwd } 戻る／進むが使えるか
+if (HOST) document.documentElement.classList.add("host");
+function updateHostHistoryButtons() {
+  const h = hostHistory.get(S.webActive) || {};
+  $("webBack").disabled = !h.back;
+  $("webFwd").disabled = !h.fwd;
+}
+function hostGo(dir) {
+  if (!HOST || !S.webActive) return;
+  window.chrome.webview.postMessage({ t: "hostGo", id: S.webActive, dir });
+}
+let hostLastWeb = "";
+/* 舞台の上にメニューやダイアログが被っている時は、ブラウザ窓を前に出さない（窓が全部を隠してしまう） */
+/* 透明・非表示のまま置いてある要素（閉じたメニュー等）は「被っている」に数えない。
+   数えてしまうとブラウザ窓が前に出ず、下絵をクリックしても何も起きない状態になる */
+function hostSeen(el) {
+  for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
+    const cs = getComputedStyle(n);
+    if (cs.visibility === "hidden" || cs.display === "none" || parseFloat(cs.opacity) < 0.05) return false;
+  }
+  return true;
+}
+let hostCoverWhy = "";
+function hostStageUncovered(rect) {
+  const w = wrap.getBoundingClientRect();
+  const r = rect ? { left: rect.x, top: rect.y, width: rect.w, height: rect.h } : w;
+  for (const [fx, fy] of [[.5, .5], [.2, .2], [.8, .2], [.2, .8], [.8, .8]]) {
+    const top = document.elementsFromPoint(r.left + r.width * fx, r.top + r.height * fy).find(hostSeen);
+    if (top && !wrap.contains(top)) { hostCoverWhy = `${top.tagName}#${top.id}.${top.className}`; return false; }
+  }
+  hostCoverWhy = "";
+  return true;
+}
+function hostPostWeb() {
+  if (!HOST) return;
+  const r = wrap.getBoundingClientRect();
+  const tabs = S.webTabs.filter(t => !t.cap).map(t => ({ id: t.id, url: t.url || "", nav: t.nav || 0, profile: t.profile || "" }));
+  /* ドラッグ中は本物のブラウザ窓を退避させる（舞台の受け皿でドロップを受けるため）。下絵は撮り直さない */
+  const dragging = !!webDrag || webUserMenuOpen;
+  let msg;
+  if (floatShown()) {
+    /* スライドの上に浮かべたブラウザ：中身の枠にだけ重ねる。道具に関係なく常に触れる */
+    const f = S.webFloat;
+    const rect = { x: r.left + f.x * r.width, y: r.top + f.y * r.height, w: f.w * r.width, h: f.h * r.height };
+    const on = !passive;
+    const show = on && !dragging && !document.hidden && hostStageUncovered(rect);
+    msg = { t: "web", on, show, drag: dragging, dpr: window.devicePixelRatio || 1, mode: "float",
+      cover: show || !on ? "" : hostCoverWhy, rect, tabs, active: f.id, split: null };
+  } else {
+    const tab = activeWebTab();
+    const on = S.mode === "web" && !!tab && !tab.cap && !passive;
+    const show = on && (S.webBrowse || S.laserMode) && !dragging && !document.hidden && hostStageUncovered();
+    msg = {
+      t: "web", on, show, drag: dragging, dpr: window.devicePixelRatio || 1,
+      mode: S.webBrowse ? "browse" : S.laserMode ? "pointer" : "draw", cover: show || !on ? "" : hostCoverWhy,
+      rect: { x: r.left, y: r.top, w: r.width, h: r.height },
+      tabs, active: S.webActive || "",
+      split: S.webSplit ? { a: S.webSplit.a, b: S.webSplit.b, ratio: S.webSplit.ratio } : null,
+    };
+  }
+  const key = JSON.stringify(msg);
+  if (key === hostLastWeb) return;
+  hostLastWeb = key;
+  window.chrome.webview.postMessage(msg);
+  hostQueueInk();     // ブラウザ窓の位置や出し入れが変わったら、上に重ねる書き込みも合わせ直す
+}
+
+/* ---------- 書き込みを本物のブラウザ窓の上にも出す ----------
+   ポインター中などで本物のブラウザ窓が舞台（や浮かべた枠）に重なると、操作画面のキャンバスの書き込みは
+   窓の下に隠れてしまう。受講者画面では書き込みが複製の上に残るので、両画面で見た目が食い違う。
+   そこで、ブラウザ窓が重なっている範囲の書き込みを透明PNGにして exe へ送り、exe はクリックを素通しにする
+   透明な窓としてブラウザ窓のさらに上へ重ねる。 */
+function hostBrowserRect() {      // ブラウザ窓が重なっている範囲（舞台に対する0〜1）。重なっていなければ null
+  try { if (floatShown()) return S.webFloat; } catch (_) {}
+  return S.mode === "web" ? { x: 0, y: 0, w: 1, h: 1 } : null;
+}
+let hostInkTimer = null, hostInkLast = "";
+function hostSendInk() {
+  hostInkTimer = null;
+  const r = hostBrowserRect(), k = layerKey();
+  const count = (S.layers[k] || []).length + (S.draftLayers[k] || []).length + (S.memoLayers[k] || []).length;
+  let url = "";
+  if (r && count && inkC.width > 1) {
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(r.w * inkC.width)); c.height = Math.max(1, Math.round(r.h * inkC.height));
+    c.getContext("2d").drawImage(inkC, Math.round(r.x * inkC.width), Math.round(r.y * inkC.height), c.width, c.height, 0, 0, c.width, c.height);
+    url = c.toDataURL("image/png");
+  }
+  if (url === hostInkLast) return;
+  hostInkLast = url;
+  window.chrome.webview.postMessage({ t: "ink", dataURL: url });
+}
+function hostQueueInk() {
+  if (!HOST) return;
+  clearTimeout(hostInkTimer);
+  hostInkTimer = setTimeout(hostSendInk, 40);
+}
+inkHook = hostQueueInk;
+if (HOST) {
+  setInterval(hostPostWeb, 150);   // 舞台の移動・モード切替・メニューの開閉をまとめて拾う
+  window.chrome.webview.addEventListener("message", async e => {
+    const m = e.data || {};
+    if (m.t === "hostCursor") {
+      /* ブラウザ窓の上のマウス位置（窓に対する0〜1）を舞台の位置に直す。浮かべた枠なら枠の中へ */
+      const f = floatShown() ? S.webFloat : null;
+      if (S.mode !== "web" && !f) return;
+      if (!m.visible) return broadcastCursor({ x: 0, y: 0 }, false);
+      const nx = f ? f.x + m.x * f.w : m.x, ny = f ? f.y + m.y * f.h : m.y;
+      return broadcastCursor({ x: nx * S.w, y: ny * S.h }, true, !!m.dragging);
+    }
+    if (m.t === "hostSnap") {
+      hostSnaps.set(m.id, m.dataURL);
+      for (const img of document.querySelectorAll(`img.hostSnap[data-tab-id="${m.id}"]`)) img.src = m.dataURL;
+      return;
+    }
+    /* デスクトップ版の境界線はブラウザ窓の側でつかむ（操作画面の境界線は窓の下に隠れるため） */
+    if (m.t === "hostSplitRatio") return setWebSplitRatio(+m.ratio || .5);
+    if (m.t === "hostSplitClose") return closeWebSplit();
+    if (m.t === "hostTitle") {
+      hostTitles.set(m.id, m.title || "");
+      if (S.mode === "web") updateWebBar();
+      return;
+    }
+    if (m.t === "hostNewTab") return addWebTab(m.url || "");
+    if (m.t === "hostFocus") {
+      /* 分割中、直接クリックした側にツールバー（URL欄・戻る進む）の対象を合わせる */
+      if (S.webActive === m.id || !S.webTabs.some(t => t.id === m.id)) return;
+      if (S.webSplit && (S.webSplit.a === m.id || S.webSplit.b === m.id)) { S.webActive = m.id; updateWebBar(); }
+      return;
+    }
+    if (m.t === "hostHistory") {
+      hostHistory.set(m.id, { back: !!m.back, fwd: !!m.fwd });
+      if (m.id === S.webActive) updateHostHistoryButtons();
+      return;
+    }
+    if (m.t === "hostNav") {
+      /* ブラウザの中でリンクを踏んだ等。URL欄とタブ名を合わせ、ページ移動なので書き込みは消す */
+      const tab = S.webTabs.find(t => t.id === m.id);
+      if (!tab || tab.cap || (tab.url || "") === (m.url || "")) return;
+      commitText();
+      tab.url = m.url || ""; tab.local = null;
+      await webChanged(tab.id === S.webActive);
+    }
+  });
+}
+
 function normalizeWebUrl(raw) {
   const s = (raw || "").trim();
   if (!s) return "";
@@ -3218,11 +3499,26 @@ function webResetInk() {
   S.selectedObjects = []; S.selectedImage = null; S.selectedShadow = null;
 }
 
+/* 分割中は舞台を左右2枠へ切る。1枠だけなら今までどおり全面表示。
+   戻り値は左→右の順（分割していなければ要素1つ）。 */
+const WEB_DIVIDER_W = 10;
+function webPaneList() {
+  const w = S.w || WEB_VIEW_W, h = S.h || WEB_VIEW_H;
+  if (!S.webSplit) return [{ id: S.webActive, side: "a", box: { left: 0, width: w, height: h } }];
+  const half = WEB_DIVIDER_W / 2;
+  const aw = Math.max(40, Math.round(w * S.webSplit.ratio - half));
+  const bw = Math.max(40, w - aw - WEB_DIVIDER_W);
+  return [
+    { id: S.webSplit.a, side: "a", box: { left: 0, width: aw, height: h } },
+    { id: S.webSplit.b, side: "b", box: { left: aw + WEB_DIVIDER_W, width: bw, height: h } },
+  ];
+}
 function syncWebFrames() {
   const box = $("webFrames");
   const ids = new Set(S.webTabs.map(t => t.id));
-  for (const f of [...box.children]) if (!ids.has(f.dataset.tabId)) f.remove();
-  const scale = (S.w || WEB_VIEW_W) / WEB_VIEW_W;
+  for (const f of [...box.children]) if (f.dataset.tabId && !ids.has(f.dataset.tabId)) f.remove();
+  const panes = webPaneList();
+  const shown = new Map(panes.map(p => [p.id, p.box]));
   for (const tab of S.webTabs) {
     let f = box.querySelector(`[data-tab-id="${tab.id}"]`);
     const stamp = tab.cap ? "cap" : `${tab.nav || 0}\n${tab.url || ""}`;
@@ -3235,6 +3531,11 @@ function syncWebFrames() {
         f = document.createElement("video");
         f.muted = true; f.autoplay = true; f.playsInline = true;
         f.srcObject = capStreams.get(tab.id) || null;
+      } else if (HOST) {
+        /* 本物のページは exe のブラウザ窓。ここには書き込み用の下絵だけを敷く */
+        f = document.createElement("img");
+        f.className = "hostSnap";
+        f.alt = ""; f.draggable = false;
       } else {
         f = document.createElement("iframe");
         f.setAttribute("allow", "fullscreen");
@@ -3245,10 +3546,457 @@ function syncWebFrames() {
       f.dataset.stamp = stamp;
       box.appendChild(f);
     }
-    f.style.transform = `scale(${scale})`;
-    f.classList.toggle("active", tab.id === S.webActive);
+    const paneBox = shown.get(tab.id);
+    if (paneBox) {
+      f.style.left = paneBox.left + "px";
+      if (f.classList.contains("hostSnap")) {
+        f.style.width = paneBox.width + "px"; f.style.height = paneBox.height + "px";
+      } else {
+        /* 高さを 720 に固定し、幅は枠の縦横比に合わせる。縦横同じ倍率で縮めるので文字が伸びない */
+        f.style.width = Math.round(WEB_VIEW_H * paneBox.width / paneBox.height) + "px";
+        f.style.height = WEB_VIEW_H + "px";
+        f.style.transform = `scale(${paneBox.height / WEB_VIEW_H})`;
+      }
+    }
+    f.classList.toggle("active", !!paneBox);
+  }
+  updateWebDivider(panes);
+  syncPaneHook();
+  syncFloatHook();
+  hostPostWeb();
+}
+function updateWebDivider(panes) {
+  const div = $("webDivider"), on = S.mode === "web" && panes.length > 1;
+  div.classList.toggle("show", on);
+  if (on) div.style.left = (panes[0].box.left + panes[0].box.width + WEB_DIVIDER_W / 2) + "px";
+}
+
+/* ---------- 分割の境界線：ドラッグで幅調整、クリックで分割解除 ---------- */
+function closeWebSplit() {
+  if (!S.webSplit) return;
+  /* 今フォーカスしている側を残す */
+  const keep = (S.webSplit.a === S.webActive || S.webSplit.b === S.webActive) ? S.webActive : S.webSplit.a;
+  S.webSplit = null; S.webActive = keep;
+  webChanged(false);
+}
+function setWebSplitRatio(r) {
+  if (!S.webSplit) return;
+  S.webSplit.ratio = Math.max(.15, Math.min(.85, r));
+  syncWebFrames(); broadcastState();
+}
+(() => {
+  const div = $("webDivider");
+  let dragging = false, moved = false, startX = 0, startRatio = .5;
+  div.addEventListener("pointerdown", e => {
+    if (!S.webSplit || e.button !== 0) return;
+    e.stopPropagation();                       // wrapのペン開始に化けさせない
+    dragging = true; moved = false; startX = e.clientX; startRatio = S.webSplit.ratio;
+    try { div.setPointerCapture(e.pointerId); } catch (_) {}
+    div.classList.add("dragging");
+  });
+  div.addEventListener("pointermove", e => {
+    if (!dragging || !S.webSplit) return;
+    e.stopPropagation();
+    const dx = e.clientX - startX;
+    if (Math.abs(dx) > 3) moved = true;
+    if (moved) setWebSplitRatio(startRatio + dx / (S.w || WEB_VIEW_W));
+  });
+  const end = e => {
+    if (!dragging) return;
+    e.stopPropagation();
+    dragging = false; div.classList.remove("dragging");
+    if (!moved) closeWebSplit();
+  };
+  div.addEventListener("pointerup", end);
+  div.addEventListener("pointercancel", end);
+})();
+
+/* ---------- ドラッグ＆ドロップ（タブ・原稿のリンク） ----------
+   ・タブをタブバー内で離す …… 並び替え
+   ・タブを舞台の左35%／右35%へ …… そちら側に割り当てて2画面分割
+   ・タブを舞台の真ん中へ …… スライドの上に浮かべる（フローティング表示）
+   ・原稿のリンクを舞台へ …… ブラウザモードなら新しいタブ、スライド中ならその場所に浮かべる
+   ドラッグ中は舞台全面に受け皿（#webDropCatch）を敷き、iframeやデスクトップ版の本物のブラウザ窓に
+   ドロップを横取りされないようにする（デスクトップ版はドラッグ中だけブラウザ窓を退避させる）。 */
+/* ---------- ブラウザのタブのまとまり（分割の左＝A・右＝B） ----------
+   S.webSplit = null（1画面）| { a, b, ratio, bTabs }。a・b は左右それぞれで今見せているタブ、
+   bTabs は右の枠に属するタブの並び。左の枠のタブ＝右の枠にも浮かべた窓にも入っていないタブ（S.webTabs の順）。
+   片側が空になったら自動で1画面に戻る。 */
+const webFloating = id => !!id && S.webFloat?.id === id;
+function webGroupIds(g) {
+  const alive = id => S.webTabs.some(t => t.id === id) && !webFloating(id);
+  if (g === "b") return (S.webSplit?.bTabs || []).filter(alive);
+  const inB = new Set(S.webSplit?.bTabs || []);
+  return S.webTabs.filter(t => !inB.has(t.id) && !webFloating(t.id)).map(t => t.id);
+}
+const webGroupOf = id => S.webSplit?.bTabs?.includes(id) ? "b" : "a";
+function normalizeWebGroups() {
+  if (!S.webSplit) return;
+  S.webSplit.bTabs = webGroupIds("b");
+  const A = webGroupIds("a"), B = S.webSplit.bTabs;
+  if (!A.length || !B.length) {
+    const keep = A.includes(S.webActive) || B.includes(S.webActive) ? S.webActive : (A[0] || B[0] || S.webActive);
+    S.webSplit = null; S.webActive = keep;
+    return;
+  }
+  if (!A.includes(S.webSplit.a)) S.webSplit.a = A[0];
+  if (!B.includes(S.webSplit.b)) S.webSplit.b = B[0];
+  if (S.webActive !== S.webSplit.a && S.webActive !== S.webSplit.b) S.webActive = S.webSplit.a;
+}
+/* タブ id を枠 g の index 番目へ動かす（index 省略で末尾）。右の枠が無ければ作る */
+function moveWebTab(id, g, index) {
+  if (!S.webTabs.some(t => t.id === id)) return;
+  if (S.webSplit) S.webSplit.bTabs = S.webSplit.bTabs.filter(x => x !== id);
+  if (g === "b") {
+    if (!S.webSplit) S.webSplit = { a: S.webActive, b: id, ratio: .5, bTabs: [] };
+    const list = S.webSplit.bTabs;
+    list.splice(index == null ? list.length : Math.max(0, Math.min(list.length, index)), 0, id);
+    S.webSplit.b = id;
+  } else {
+    const [tab] = S.webTabs.splice(S.webTabs.findIndex(t => t.id === id), 1);
+    const A = webGroupIds("a");
+    let at = S.webTabs.length;
+    if (index != null && index < A.length) at = S.webTabs.findIndex(t => t.id === A[Math.max(0, index)]);
+    S.webTabs.splice(at, 0, tab);
+    if (S.webSplit) S.webSplit.a = id;
   }
 }
+/* 落とした位置が並びの何番目か（掴んでいるタブ自身は数えない） */
+function webDropIndex(container, e, id) {
+  const pills = [...container.querySelectorAll(".webTab[data-tab-id]")].filter(p => p.dataset.tabId !== id);
+  const i = pills.findIndex(p => { const r = p.getBoundingClientRect(); return e.clientX < r.left + r.width / 2; });
+  return i < 0 ? pills.length : i;
+}
+
+/* ---------- ドラッグ＆ドロップ（タブ・原稿のリンク） ----------
+   デスクトップ版：
+   ・上のタブ列で離す …… 並び替え（分割中は左の枠へ戻す）
+   ・分割中の各枠の見出しへ …… その枠へ移す（片側が空になれば1画面に戻る）
+   ・ブラウザ表示中の舞台の左半分／右半分へ …… そちら側の枠へ（分割していなければ分割を始める）
+   ・PDF・白板・黒板のタブへ …… そのスライドの上に浮かべる（上で少し待つとそのタブに切り替わり、
+     舞台の好きな場所へ落とせる）
+   ・原稿のリンク …… ブラウザ表示中なら新しいタブ、スライド表示中なら落とした場所に浮かべる
+   ドラッグ中は舞台全面に受け皿（#webDropCatch）を敷き、iframeや本物のブラウザ窓にドロップを取られない
+   ようにする（デスクトップ版はドラッグ中だけブラウザ窓を退避させる）。 */
+let webDrag = null;      // { kind: "tab", id } | { kind: "link", url }
+let boardHoverTimer = null;
+const WEB_DRAG_TYPE = "application/x-pdfp-webtab";
+function startWebDrag(info) {
+  webDrag = info;
+  wrap.classList.add("webDragging");
+  document.documentElement.classList.add("webTabDragging");
+  hostPostWeb();
+}
+function clearDropMarks() {
+  for (const el of document.querySelectorAll(".dragOver, .dropFloat, .dropTarget")) el.classList.remove("dragOver", "dropFloat", "dropTarget");
+}
+function endWebDrag() {
+  clearTimeout(boardHoverTimer); boardHoverTimer = null;
+  if (!webDrag && !wrap.classList.contains("webDragging")) return;
+  webDrag = null;
+  wrap.classList.remove("webDragging");
+  document.documentElement.classList.remove("webTabDragging");
+  hideWebDropHint(); clearDropMarks();
+  updateWebBar();          // ドラッグ中は作り直しを止めていたので、ここでまとめて描き直す
+}
+function webTabDragStart(e, id) {
+  if (S.webTabs.find(t => t.id === id)?.cap) return e.preventDefault();
+  e.dataTransfer.effectAllowed = "move";
+  /* text/plain で運ぶと、ページ内の入力欄へ落とした時にIDが文字として入ってしまうので独自の型にする */
+  try { e.dataTransfer.setData(WEB_DRAG_TYPE, id); } catch (_) {}
+  startWebDrag({ kind: "tab", id });
+}
+function webTabDragEnd() { endWebDrag(); }
+/* どこにも受け取られずに終わった時や、掴んだタブが描き直しで消えた時の後始末 */
+document.addEventListener("dragend", endWebDrag);
+document.addEventListener("drop", () => setTimeout(endWebDrag, 0));
+$("notesEd").addEventListener("dragstart", e => {
+  const a = e.target.closest?.("a.nlink");
+  if (!a) return;
+  e.dataTransfer.effectAllowed = "copy";
+  startWebDrag({ kind: "link", url: a.dataset.url });
+});
+
+const draggingTabId = () => webDrag?.kind === "tab" ? webDrag.id : "";
+/* 上のタブ列（ブラウザのタブの並び） */
+$("webTabs").addEventListener("dragover", e => {
+  if (!draggingTabId()) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = "move";
+  const over = e.target.closest(".webTab");
+  for (const b of $("webTabs").children) b.classList.toggle("dragOver", b === over);
+});
+$("webTabs").addEventListener("dragleave", e => {
+  if (!e.currentTarget.contains(e.relatedTarget)) for (const b of $("webTabs").children) b.classList.remove("dragOver");
+});
+$("webTabs").addEventListener("drop", e => {
+  const id = draggingTabId();
+  if (!id) return;
+  e.preventDefault(); e.stopPropagation();
+  commitText();
+  if (HOST) {
+    /* 分割中は上のタブ列＝左の枠。右の枠のタブを落とせば左へ戻り、右が空になれば1画面に戻る */
+    const index = S.webSplit ? undefined : webDropIndex($("webTabs"), e, id);
+    moveWebTab(id, "a", index);
+    if (S.webSplit || S.mode === "web") S.webActive = id;
+    normalizeWebGroups();
+  } else {
+    const over = e.target.closest(".webTab");
+    const overIndex = over ? [...$("webTabs").children].indexOf(over) : -1;
+    const overRight = over ? e.clientX > over.getBoundingClientRect().left + over.getBoundingClientRect().width / 2 : false;
+    const from = S.webTabs.findIndex(t => t.id === id);
+    const [moved] = S.webTabs.splice(from, 1);
+    let to = over ? overIndex + (overRight ? 1 : 0) : S.webTabs.length + 1;
+    if (from < to) to--;
+    S.webTabs.splice(Math.max(0, Math.min(S.webTabs.length, to)), 0, moved);
+  }
+  endWebDrag();
+  webChanged(false);
+});
+/* 分割中の各枠の見出し */
+$("paneHeads").addEventListener("dragover", e => {
+  const head = e.target.closest(".paneHead");
+  if (!draggingTabId() || !head) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = "move";
+  for (const h of $("paneHeads").children) h.classList.toggle("dropTarget", h === head);
+});
+$("paneHeads").addEventListener("dragleave", e => {
+  if (!e.currentTarget.contains(e.relatedTarget)) for (const h of $("paneHeads").children) h.classList.remove("dropTarget");
+});
+$("paneHeads").addEventListener("drop", e => {
+  const id = draggingTabId(), head = e.target.closest(".paneHead");
+  if (!id || !head) return;
+  e.preventDefault(); e.stopPropagation();
+  commitText();
+  moveWebTab(id, head.dataset.group, webDropIndex(head, e, id));
+  S.webActive = id;
+  normalizeWebGroups();
+  endWebDrag();
+  webChanged(false);
+});
+/* PDF・白板・黒板のタブ：落とせばその上に浮かべる。上で少し待てばそのタブへ切り替わる */
+$("boardTabs").addEventListener("dragover", e => {
+  const b = e.target.closest(".boardTab");
+  if (!b || !webDrag) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = webDrag.kind === "tab" ? "move" : "copy";
+  if (!b.classList.contains("dropFloat")) {
+    clearDropMarks(); b.classList.add("dropFloat");
+    clearTimeout(boardHoverTimer);
+    boardHoverTimer = setTimeout(() => { if (webDrag && S.mode !== b.dataset.board) goBoard(b.dataset.board); }, 700);
+  }
+});
+$("boardTabs").addEventListener("dragleave", e => {
+  if (!e.currentTarget.contains(e.relatedTarget)) { clearTimeout(boardHoverTimer); clearDropMarks(); }
+});
+$("boardTabs").addEventListener("drop", async e => {
+  const b = e.target.closest(".boardTab"), drag = webDrag;
+  if (!b || !drag) return;
+  e.preventDefault(); e.stopPropagation();
+  endWebDrag();
+  const rect = { x: .55, y: .08, w: .42, h: .42 };
+  if (drag.kind === "link") return floatWebUrl(drag.url, rect, b.dataset.board);
+  return floatWebTab(drag.id, rect, b.dataset.board);
+});
+
+/* 舞台へ落とす場所の判定 */
+function webDropTarget(e) {
+  if (!webDrag) return null;
+  const r = wrap.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  if (webDrag.kind === "tab") return S.mode === "web" ? { zone: x < .5 ? "a" : "b" } : { zone: "float", x, y };
+  return S.mode === "web" ? { zone: "tab" } : { zone: "float", x, y };
+}
+function showWebDropHint(t) {
+  const hint = $("webDropHint");
+  if (!t) { hint.classList.remove("show"); return; }
+  let box, label;
+  if (t.zone === "a") { box = { x: 0, y: 0, w: .5, h: 1 }; label = S.webSplit ? "左の枠へ" : "左に分割"; }
+  else if (t.zone === "b") { box = { x: .5, y: 0, w: .5, h: 1 }; label = S.webSplit ? "右の枠へ" : "右に分割"; }
+  else if (t.zone === "tab") { box = { x: 0, y: 0, w: 1, h: 1 }; label = "新しいタブで開く"; }
+  else { box = floatRectAt(t.x, t.y); label = "スライドの上に浮かべる"; }
+  Object.assign(hint.style, { left: box.x * 100 + "%", top: box.y * 100 + "%", width: box.w * 100 + "%", height: box.h * 100 + "%" });
+  hint.textContent = label;
+  hint.classList.add("show");
+}
+function hideWebDropHint() { $("webDropHint").classList.remove("show"); }
+wrap.addEventListener("dragover", e => {
+  const t = webDropTarget(e);
+  if (!t) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = webDrag.kind === "tab" ? "move" : "copy";
+  showWebDropHint(t);
+});
+wrap.addEventListener("dragleave", e => { if (!wrap.contains(e.relatedTarget)) hideWebDropHint(); });
+wrap.addEventListener("drop", async e => {
+  const t = webDropTarget(e), drag = webDrag;
+  if (!t) return;
+  e.preventDefault(); e.stopPropagation();
+  endWebDrag();
+  if (drag.kind === "link") {
+    if (t.zone === "tab") return addWebTab(drag.url);
+    return floatWebUrl(drag.url, floatRectAt(t.x, t.y));
+  }
+  const id = drag.id;
+  if (!S.webTabs.some(x => x.id === id)) return;
+  if (t.zone === "float") return floatWebTab(id, floatRectAt(t.x, t.y));
+  commitText();
+  if (!S.webSplit) {
+    const others = webGroupIds("a").filter(x => x !== id && !S.webTabs.find(t2 => t2.id === x)?.cap);
+    if (!others.length) { toast("分割するには、もう1つタブを開いてください"); return setWebActiveTab(id); }
+    const stay = others.includes(S.webActive) ? S.webActive : others[0];
+    if (t.zone === "b") { moveWebTab(id, "b"); S.webSplit.a = stay; }
+    else { moveWebTab(stay, "b"); S.webSplit.a = id; }
+  } else {
+    moveWebTab(id, t.zone);
+  }
+  S.webActive = id;
+  normalizeWebGroups();
+  await webChanged(false);
+});
+
+/* ---------- スライドの上に浮かべるブラウザ（フローティング表示） ----------
+   S.webFloat = { id, x, y, w, h }（中身の枠。舞台に対する0〜1）。ブラウザモード以外の時だけ出す。
+   受講者画面にも同じ位置に中身が映る。操作画面では枠の上に見出し（ドラッグで移動・⤢で大きく開く・×で閉じる）、
+   右下のつまみで大きさを変える。デスクトップ版は本物のブラウザ窓を中身の枠にぴったり重ねる。 */
+const FLOAT_BAR_H = 29;                 // 見出し26px＋青い枠線の分3px
+const hostSnaps = new Map();                 // tabId -> 最後に撮った下絵（浮かべた枠を出し直す時にすぐ敷く）
+function clampFloat(f) {
+  const w = Math.max(.12, Math.min(1, f.w)), h = Math.max(.12, Math.min(1, f.h));
+  const barFrac = FLOAT_BAR_H / (S.h || WEB_VIEW_H);
+  return { x: Math.max(0, Math.min(1 - w, f.x)), y: Math.min(1 - h, Math.max(barFrac, f.y)), w, h };
+}
+function floatRectAt(cx, cy, w = .42, h = .42) {
+  return clampFloat({ x: cx - w / 2, y: cy - h / 2, w, h });
+}
+const floatShown = () => !!S.webFloat && S.mode !== "web" && S.webTabs.some(t => t.id === S.webFloat.id);
+async function floatWebTab(id, rect, board) {
+  const tab = S.webTabs.find(t => t.id === id);
+  if (!tab) return;
+  if (tab.cap) return toast("画面共有タブは浮かべられません");
+  commitText();
+  S.webFloat = { id, ...clampFloat(rect) };
+  normalizeWebGroups();          // 浮かべたタブは分割の枠から抜ける（片側が空なら1画面に戻る）
+  if (S.webActive === id) S.webActive = (S.webSplit && S.webSplit.a) || webGroupIds("a")[0] || null;
+  let target = board || (S.mode === "web" ? (S.webReturn && S.webReturn !== "web" ? S.webReturn : "pdf") : S.mode);
+  if (target === "pdf" && !S.doc) target = "wb";
+  if (S.mode !== target) await setMode(target);
+  else updateWebBar();
+  syncWebFloat(); broadcastState(); hostPostWeb();
+  toast(HOST ? "スライドの上に浮かべました（見出しで移動・右下で大きさ・見出しを上のタブ列へドラッグでタブに戻す）"
+             : "スライドの上にブラウザを浮かべました（見出しで移動・右下で大きさ・⤢で大きく開く）");
+}
+async function floatWebUrl(url, rect, board) {
+  commitText();
+  const tab = { id: newWebTabId(), url: normalizeWebUrl(url), nav: 0 };
+  S.webTabs.push(tab);
+  await floatWebTab(tab.id, rect, board);
+}
+function closeWebFloat() {
+  S.webFloat = null;
+  syncWebFloat(); updateWebBar(); broadcastState(); hostPostWeb();
+}
+/* 浮かべた窓をタブに戻す（見出しを上のタブ列へドラッグした時） */
+function dockWebFloat(index) {
+  const id = S.webFloat?.id;
+  if (!id) return;
+  S.webFloat = null;
+  moveWebTab(id, "a", index);
+  normalizeWebGroups();
+  syncWebFloat(); updateWebBar(); broadcastState(); hostPostWeb();
+  toast("タブに戻しました");
+}
+async function expandWebFloat() {
+  const id = S.webFloat?.id;
+  if (!id) return;
+  S.webFloat = null;
+  syncWebFloat();
+  moveWebTab(id, "a");
+  normalizeWebGroups();
+  await setWebActiveTab(id);
+}
+function syncWebFloat() {
+  const box = $("webFloat"), body = box.querySelector(".wfBody");
+  const on = floatShown();
+  box.classList.toggle("show", on);
+  if (!on) { if (!S.webFloat) body.innerHTML = ""; return; }   // ブラウザモード中は隠すだけ（戻れば同じ中身）
+  const f = S.webFloat, tab = S.webTabs.find(t => t.id === f.id);
+  const w = S.w || WEB_VIEW_W, h = S.h || WEB_VIEW_H;
+  Object.assign(box.style, { left: f.x * w + "px", top: (f.y * h - FLOAT_BAR_H) + "px",
+    width: f.w * w + "px", height: (f.h * h + FLOAT_BAR_H) + "px" });
+  $("wfTitle").textContent = webTabLabel(tab);
+  const stamp = tab.id + "\n" + `${tab.nav || 0}\n${tab.url || ""}`;
+  let el = body.firstElementChild;
+  if (!el || el.dataset.stamp !== stamp) {
+    body.innerHTML = "";
+    if (HOST) {
+      /* 本物のページは exe のブラウザ窓が重なって出す。ここは退避中に見せる下絵 */
+      el = document.createElement("img");
+      el.className = "hostSnap"; el.dataset.tabId = tab.id; el.alt = ""; el.draggable = false;
+      if (hostSnaps.has(tab.id)) el.src = hostSnaps.get(tab.id);
+    } else {
+      el = document.createElement("iframe");
+      el.setAttribute("allow", "fullscreen");
+      el.src = tab.url || "about:blank";
+    }
+    el.dataset.stamp = stamp;
+    body.appendChild(el);
+  }
+  if (el.tagName === "IFRAME") {
+    /* 受講者画面と段組みを揃えるため、1280x720 の仮想舞台に対する同じ割合の大きさで描かせて縮める */
+    Object.assign(el.style, { width: f.w * WEB_VIEW_W + "px", height: f.h * WEB_VIEW_H + "px", transform: `scale(${w / WEB_VIEW_W})` });
+  }
+}
+(() => {
+  const box = $("webFloat"), bar = box.querySelector(".wfBar"), grip = box.querySelector(".wfGrip");
+  /* 浮かべた窓の上の操作がペンの書き込みに化けないよう、舞台（wrap）へは伝えない */
+  for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel", "click", "dblclick", "wheel"])
+    box.addEventListener(t, e => e.stopPropagation());
+  let drag = null;
+  const begin = (e, kind) => {
+    if (e.button !== 0 || !S.webFloat || e.target.closest("button")) return;
+    e.preventDefault();
+    drag = { kind, x: e.clientX, y: e.clientY, f: { ...S.webFloat } };
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+    wrap.classList.add("webFloatMoving");
+  };
+  const move = e => {
+    if (!drag || !S.webFloat) return;
+    const dx = (e.clientX - drag.x) / (S.w || 1), dy = (e.clientY - drag.y) / (S.h || 1), f = drag.f;
+    const next = drag.kind === "move" ? { ...f, x: f.x + dx, y: f.y + dy }
+      : { ...f, w: Math.min(1 - f.x, f.w + dx), h: Math.min(1 - f.y, f.h + dy) };
+    S.webFloat = { id: f.id, ...clampFloat(next) };
+    if (drag.kind === "move" && HOST) $("webBar").classList.toggle("floatDock", overTabBar(e));
+    syncWebFloat(); hostPostWeb(); broadcastState();
+  };
+  const overTabBar = e => {
+    const r = $("webBar").getBoundingClientRect();
+    return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 8 && e.clientY <= r.bottom + 8;
+  };
+  const end = e => {
+    if (!drag) return;
+    const dock = drag.kind === "move" && HOST && overTabBar(e);
+    drag = null; wrap.classList.remove("webFloatMoving"); $("webBar").classList.remove("floatDock");
+    if (dock) return dockWebFloat(webDropIndex($("webTabs"), e, ""));
+    hostPostWeb(); broadcastState();
+  };
+  bar.addEventListener("pointerdown", e => begin(e, "move"));
+  grip.addEventListener("pointerdown", e => begin(e, "size"));
+  for (const el of [bar, grip]) {
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
+  }
+  bar.addEventListener("dblclick", e => { if (!e.target.closest("button")) expandWebFloat(); });
+  $("wfClose").onclick = closeWebFloat;
+  $("wfExpand").onclick = expandWebFloat;
+  $("webFloatBtn").onclick = () => {
+    const tab = activeWebTab();
+    if (!tab) return;
+    floatWebTab(tab.id, S.webFloat?.id === tab.id ? S.webFloat : { x: .55, y: .08, w: .42, h: .42 });
+  };
+})();
+/* 舞台の大きさが変わったら（ウィンドウのリサイズ・原稿パネルの開閉など）分割と浮かべた枠を置き直す */
+afterLayout = () => { if (S.mode === "web") syncWebFrames(); syncWebFloat(); renderBoardTabs(); };
+syncFloatHook = syncWebFloat;
+syncPaneHook = syncPaneHeads;
 
 /* ---------- 画面共有タブ ----------
    chatgpt.com 等、iframeへの埋め込みを拒否するサイトを見せるための道。本物のウィンドウを
@@ -3416,37 +4164,225 @@ function hookWebOps(f, tabId) {
   }, true);
 }
 
+/* ---------- デスクトップ版：ブラウザのユーザー（Chromeのプロフィールのように、タブごとにログインを分ける） ----------
+   ユーザーごとにログイン情報（Cookie など）を別々に持ち、次に起動しても残る。
+   左に有償アカウント、右に無償アカウントのように、同じサイトの別アカウントを並べられる。
+   tab.profile … "" はいつものユーザー（メイン）。ほかは "p1" などの記号で、exe 側では WebView2 の
+   プロフィール "user-p1" になる（プロフィール名に日本語は使えないため、表示名とは分けて持つ）。 */
+const WEB_USER_COLORS = ["#f59e0b", "#10b981", "#ec4899", "#8b5cf6", "#06b6d4", "#ef4444"];
+function loadWebUsers() {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem("pdfp.webUsers") || "[]"); } catch (_) {}
+  if (!Array.isArray(list)) list = [];
+  list = list.filter(u => u && typeof u.id === "string" && /^(|p\d+)$/.test(u.id));
+  if (!list.some(u => u.id === "")) list.unshift({ id: "", name: "メイン", color: "#9ca3af" });
+  return list;
+}
+let webUsers = loadWebUsers();
+let webUserMenuOpen = false;
+function saveWebUsers() { try { localStorage.setItem("pdfp.webUsers", JSON.stringify(webUsers)); } catch (_) {} }
+const webUserOf = tab => webUsers.find(u => u.id === (tab?.profile || "")) || webUsers[0];
+function webUserDot(u, small) {
+  const d = document.createElement("span");
+  d.className = "wuDot" + (small ? " small" : "");
+  d.style.background = u.color;
+  d.title = "ユーザー：" + u.name;
+  return d;
+}
+/* タブのユーザーを変える。ログイン情報の入れ物が変わるので、ページはそのユーザーで開き直す */
+function setTabUser(tab, id) {
+  if (!tab || tab.cap || (tab.profile || "") === id) return;
+  commitText();
+  tab.profile = id;
+  hostTitles.delete(tab.id); hostHistory.delete(tab.id); hostSnaps.delete(tab.id);
+  webChanged();
+  toast(`このタブを「${webUserOf(tab).name}」で開き直しました`);
+}
+function addWebUser() {
+  const name = (prompt("新しいユーザーの名前（例：無償アカウント）", "") || "").trim();
+  if (!name) return null;
+  let n = 1;
+  while (webUsers.some(u => u.id === "p" + n)) n++;
+  const u = { id: "p" + n, name: name.slice(0, 20), color: WEB_USER_COLORS[(n - 1) % WEB_USER_COLORS.length] };
+  webUsers.push(u); saveWebUsers();
+  return u;
+}
+function renderWebUserBtn() {
+  if (!HOST) return;
+  const u = webUserOf(activeWebTab()), b = $("webUserBtn");
+  b.innerHTML = "";
+  b.append(webUserDot(u), document.createTextNode(" " + u.name + " ▾"));
+}
+function closeWebUserMenu() {
+  webUserMenuOpen = false;
+  $("webUserMenu").classList.remove("show");
+  hostPostWeb();
+}
+function openWebUserMenu() {
+  const menu = $("webUserMenu"), tab = activeWebTab();
+  if (webUserMenuOpen) return closeWebUserMenu();
+  if (!tab || tab.cap) return;
+  const cur = webUserOf(tab);
+  menu.innerHTML = "";
+  const item = (content, fn, cls = "") => {
+    const it = document.createElement("button");
+    it.className = cls;
+    it.append(...[].concat(content));
+    it.onclick = () => { closeWebUserMenu(); fn(); };
+    menu.appendChild(it);
+  };
+  const head = document.createElement("div");
+  head.className = "wuHead"; head.textContent = "このタブのユーザー（ユーザーごとにログインが分かれます）";
+  menu.appendChild(head);
+  for (const u of webUsers) item([webUserDot(u), document.createTextNode(u.name + (u.id === cur.id ? "  ✓" : ""))], () => setTabUser(tab, u.id), u.id === cur.id ? "on" : "");
+  menu.appendChild(document.createElement("hr"));
+  item(document.createTextNode("＋ ユーザーを追加して、このタブで使う"), () => { const u = addWebUser(); if (u) setTabUser(tab, u.id); });
+  item(document.createTextNode(`✎ 「${cur.name}」の名前を変える`), () => {
+    const name = (prompt("ユーザーの名前", cur.name) || "").trim();
+    if (!name) return;
+    cur.name = name.slice(0, 20); saveWebUsers(); updateWebBar();
+  });
+  if (cur.id) item(document.createTextNode(`🗑 「${cur.name}」を一覧から外す`), () => {
+    if (!confirm(`「${cur.name}」を一覧から外します。このユーザーで開いているタブは「${webUsers[0].name}」で開き直します。\n（ログイン情報はこのPCに残ります。同じ記号のユーザーを作り直すと引き継がれます）`)) return;
+    webUsers = webUsers.filter(u => u !== cur); saveWebUsers();
+    for (const t of S.webTabs) if (t.profile === cur.id) { t.profile = ""; hostTitles.delete(t.id); hostHistory.delete(t.id); hostSnaps.delete(t.id); }
+    webChanged();
+  });
+  const r = $("webUserBtn").getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(innerWidth - 260, r.left)) + "px";
+  menu.style.top = (r.bottom + 6) + "px";
+  menu.classList.add("show");
+  webUserMenuOpen = true;
+  hostPostWeb();        // メニューが本物のブラウザ窓の下に隠れないよう、開いている間はブラウザ窓を退避させる
+}
+$("webUserBtn").addEventListener("click", e => { e.stopPropagation(); openWebUserMenu(); });
+document.addEventListener("pointerdown", e => {
+  if (webUserMenuOpen && !$("webUserMenu").contains(e.target) && e.target !== $("webUserBtn") && !$("webUserBtn").contains(e.target)) closeWebUserMenu();
+}, true);
+
+function webTabLabel(tab) {
+  if (!tab) return "";
+  if (tab.cap) return "📺 画面共有";
+  if (hostTitles.get(tab.id)) return hostTitles.get(tab.id).slice(0, 24);
+  if (!tab.url) return "新しいタブ";
+  if (tab.url.startsWith("/localshare/")) return decodeURIComponent(tab.url.split("/").pop());  // ローカルファイル名
+  try { return new URL(tab.url).hostname || tab.url; } catch (_) { return tab.url; }
+}
+/* タブ1つ分のボタン（上のタブ列・分割中の見出しで共用） */
+function makeWebTabButton(tab, label, on) {
+  const b = document.createElement("button");
+  b.className = "webTab" + (on ? " on" : "");
+  b.dataset.tabId = tab.id;
+  b.title = (tab.url || "空のタブ") + (tab.cap ? "" : HOST
+    ? "\n（ドラッグ：並び替え・舞台の左右で2画面分割・PDF／白板のタブへ落とすとスライドに浮かべる）"
+    : "\n（ドラッグで並び替え・舞台の左右へ落とすと2画面分割）");
+  const name = document.createElement("span");
+  name.textContent = label;
+  const x = document.createElement("span");
+  x.className = "x"; x.textContent = "×"; x.title = "タブを閉じる";
+  x.onclick = e => { e.stopPropagation(); closeWebTab(tab.id); };
+  b.onclick = () => setWebActiveTab(tab.id);
+  b.draggable = !tab.cap;
+  b.addEventListener("dragstart", e => webTabDragStart(e, tab.id));
+  b.addEventListener("dragend", webTabDragEnd);
+  if (HOST && tab.profile) b.append(webUserDot(webUserOf(tab), true));
+  b.append(name, x);
+  return b;
+}
+/* ---------- デスクトップ版：PDF・白板・黒板もタブとして上に並べる ---------- */
+function boardTabList() {
+  const list = [];
+  if (S.doc) list.push({ board: "pdf", label: "📄 " + String(S.pdfName || "PDF").replace(/\.(pdf|presentpack|pptx)$/i, "").slice(0, 18), tip: S.pdfName || "PDF" });
+  list.push({ board: "wb", label: "⬜ 白板", tip: "ホワイトボード" }, { board: "bb", label: "⬛ 黒板", tip: "黒板" });
+  return list;
+}
+function goBoard(board) {
+  if (S.mode === board) return;
+  if (board === "pdf" && !S.doc) return toast("PDFが読み込まれていません");
+  setMode(board);
+}
+function renderBoardTabs() {
+  const box = $("boardTabs");
+  if (!HOST || webDrag) return;
+  box.innerHTML = "";
+  for (const t of boardTabList()) {
+    const b = document.createElement("button");
+    b.className = "webTab boardTab" + (S.mode === t.board ? " on" : "");
+    b.dataset.board = t.board;
+    b.textContent = t.label;
+    b.title = t.tip + "\n（ブラウザのタブをここへドラッグすると、この上に浮かべます）";
+    b.onclick = () => goBoard(t.board);
+    box.appendChild(b);
+  }
+}
+/* ---------- デスクトップ版：分割中は左右それぞれの枠の上に見出し（タブ列）を付ける ---------- */
+const PANE_HEAD_H = 30;
+const paneHeadsShown = () => HOST && S.mode === "web" && !!S.webSplit;
+function syncPaneHeads() {
+  const box = $("paneHeads"), on = paneHeadsShown();
+  box.classList.toggle("show", on);
+  if (!on) return;
+  const r = wrap.getBoundingClientRect(), panes = webPaneList();
+  Object.assign(box.style, { left: r.left + "px", top: (r.top - PANE_HEAD_H - 2) + "px", width: r.width + "px" });
+  ["a", "b"].forEach((g, i) => {
+    const head = box.querySelector(`.paneHead[data-group="${g}"]`), p = panes[i];
+    if (!p) return;
+    Object.assign(head.style, { left: p.box.left + "px", width: p.box.width + "px" });
+    head.classList.toggle("focus", S.webActive === S.webSplit[g]);
+    if (webDrag) return;               // ドラッグ中は作り直さない（掴んでいるタブが消えるとドラッグが途切れる）
+    head.innerHTML = "";
+    for (const id of webGroupIds(g)) {
+      const tab = S.webTabs.find(t => t.id === id);
+      head.appendChild(makeWebTabButton(tab, webTabLabel(tab), S.webSplit[g] === id));
+    }
+    const x = document.createElement("button");
+    x.className = "paneClose"; x.textContent = "✕";
+    x.title = "この枠を閉じて1画面に戻す（タブはもう一方の枠へ移ります）";
+    x.onclick = () => closeWebPane(g);
+    head.appendChild(x);
+  });
+}
+function closeWebPane(g) {
+  if (!S.webSplit) return;
+  const keep = S.webSplit[g === "a" ? "b" : "a"];
+  S.webSplit = null; S.webActive = keep;
+  webChanged(false);
+}
 function updateWebBar() {
   const on = S.mode === "web";
-  $("webBar").classList.toggle("show", on);
+  $("webBar").classList.toggle("show", on || HOST);      // デスクトップ版は常に出す（PDF・白板もタブで選ぶ）
+  $("webBar").classList.toggle("boardMode", !on);
   wrap.classList.toggle("webMode", on);
   wrap.classList.toggle("webBrowsing", on && S.webBrowse);
   syncWebFrames();
   updateWebPointing();   // モード・タブ・URLのどの変化でもここを通る
-  if (!on) return;
+  if (webDrag) return;   // ドラッグ中は作り直さない
+  renderBoardTabs();
+  if (!on && !HOST) return;
   const tabsBox = $("webTabs");
   tabsBox.innerHTML = "";
-  S.webTabs.forEach((tab, i) => {
+  if (HOST && S.webSplit) {
+    /* 分割中のブラウザは上のタブ列では1つにまとめ、中のタブは各枠の見出しに出す */
     const b = document.createElement("button");
-    b.className = "webTab" + (tab.id === S.webActive ? " on" : "");
-    let label = "新しいタブ";
-    if (tab.cap) label = "📺 画面共有";
-    else if (tab.url) {
-      if (tab.url.startsWith("/localshare/")) label = decodeURIComponent(tab.url.split("/").pop());  // ローカルファイル名
-      else { try { label = new URL(tab.url).hostname || tab.url; } catch (_) { label = tab.url; } }
-    }
-    b.title = tab.url || "空のタブ";
-    const name = document.createElement("span");
-    name.textContent = `${i + 1}: ${label}`;
-    const x = document.createElement("span");
-    x.className = "x"; x.textContent = "×"; x.title = "タブを閉じる";
-    x.onclick = e => { e.stopPropagation(); closeWebTab(tab.id); };
-    b.onclick = () => setWebActiveTab(tab.id);
-    b.append(name, x);
+    b.className = "webTab" + (on ? " on" : "");
+    b.textContent = "🌐 ブラウザ（2画面）";
+    b.title = "分割しているブラウザを表示（タブをここへ落とすと左の枠へ移ります）";
+    b.onclick = () => { if (S.mode !== "web") setMode("web"); };
     tabsBox.appendChild(b);
-  });
+  } else {
+    const ids = HOST ? webGroupIds("a") : S.webTabs.filter(t => !webFloating(t.id)).map(t => t.id);
+    ids.forEach((id, i) => {
+      const tab = S.webTabs.find(t => t.id === id);
+      const b = makeWebTabButton(tab, `${i + 1}: ${webTabLabel(tab)}`, on && id === S.webActive);
+      if (!HOST && S.webSplit?.a === id) b.prepend(Object.assign(document.createElement("span"), { className: "webTabSide", textContent: "◧" }));
+      if (!HOST && S.webSplit?.b === id) b.append(Object.assign(document.createElement("span"), { className: "webTabSide", textContent: "◨" }));
+      tabsBox.appendChild(b);
+    });
+  }
+  if (!on) return;
   const input = $("webUrl");
   if (document.activeElement !== input) input.value = activeWebTab()?.url || "";
+  if (HOST) { updateHostHistoryButtons(); renderWebUserBtn(); }
   $("webBrowseTog").classList.toggle("on", S.webBrowse);
   $("webBrowseTog").textContent = S.webBrowse ? "🖱 ページ操作中" : "🖱 ページ操作";
 }
@@ -3459,17 +4395,26 @@ async function webChanged(reset = true) {
   await render();
 }
 async function setWebActiveTab(id) {
-  if (S.webActive === id || !S.webTabs.some(t => t.id === id)) return;
+  if (!S.webTabs.some(t => t.id === id)) return;
   commitText();
+  if (webFloating(id)) { S.webFloat = null; syncWebFloat(); }   // 浮かべていたタブを選んだら浮かべるのをやめる
+  const g = webGroupOf(id);
+  const shownAlready = S.webSplit ? S.webSplit[g] === id : S.webActive === id;
+  if (S.webSplit) S.webSplit[g] = id;
   S.webActive = id;
+  if (S.mode !== "web") return setMode("web");
+  if (shownAlready) { updateWebBar(); hostPostWeb(); return; }   // ツールバー（URL欄・戻る進む）の対象だけ切り替える
   await webChanged();
 }
 async function addWebTab(url = "") {
   commitText();
-  const tab = { id: newWebTabId(), url: normalizeWebUrl(url), nav: 0 };
+  const tab = { id: newWebTabId(), url: normalizeWebUrl(url), nav: 0, profile: HOST ? (activeWebTab()?.profile || "") : "" };
   S.webTabs.push(tab);
+  if (S.webSplit && webGroupOf(S.webActive) === "b") { S.webSplit.bTabs.push(tab.id); S.webSplit.b = tab.id; }
+  else if (S.webSplit) S.webSplit.a = tab.id;
   S.webActive = tab.id;
-  await webChanged();
+  if (S.mode !== "web") await setMode("web");
+  else await webChanged();
   if (!tab.url) $("webUrl").focus();
 }
 async function closeWebTab(id) {
@@ -3477,10 +4422,22 @@ async function closeWebTab(id) {
   if (i < 0) return;
   stopCapStream(id);                    // 画面共有タブなら取り込みを止める
   const wasActive = S.webActive === id;
+  const g = webGroupOf(id), before = webGroupIds(g), gi = before.indexOf(id);
   S.webTabs.splice(i, 1);
   delete S.layers[`web:${id}`];
-  if (!S.webTabs.length) { webResetInk(); return setMode(S.doc ? "pdf" : "wb"); }
-  if (wasActive) S.webActive = S.webTabs[Math.max(0, i - 1)].id;
+  hostSnaps.delete(id);
+  if (S.webFloat?.id === id) { S.webFloat = null; syncWebFloat(); }
+  if (S.webSplit) S.webSplit.bTabs = S.webSplit.bTabs.filter(x => x !== id);
+  if (!webGroupIds("a").length && !webGroupIds("b").length) {
+    webResetInk(); S.webSplit = null; S.webActive = null;
+    if (S.mode === "web") return setMode(S.doc ? "pdf" : "wb");
+    updateWebBar(); broadcastState(); return;
+  }
+  const sameGroup = webGroupIds(g);
+  const next = sameGroup[Math.max(0, gi - 1)] || webGroupIds(g === "a" ? "b" : "a")[0];
+  if (S.webSplit && S.webSplit[g] === id && next) S.webSplit[g] = next;
+  if (wasActive) S.webActive = next;
+  normalizeWebGroups();
   await webChanged(wasActive);
 }
 async function webNavigate(raw) {
@@ -3521,6 +4478,7 @@ async function webReload() {
 function setWebBrowse(on) {
   S.webBrowse = on;
   updateWebBar();
+  if (on && HOST) return toast("ページ操作モード：ブラウザを直接操作できます（受講者画面にそのまま映ります）");
   if (on) {
     let sameOrigin = false;
     const f = $("webFrames").querySelector(`iframe[data-tab-id="${S.webActive}"]`);
@@ -3545,13 +4503,16 @@ async function setMode(m) {
     S.selectedObjects = []; S.selectedImage = null; S.selectedShadow = null;
     wrap.classList.remove("editing");
     wrap.classList.toggle("drawing", !S.textMode && !S.laserMode);
-    if (!S.webTabs.length) S.webTabs.push({ id: newWebTabId(), url: "", nav: 0 });
-    if (!activeWebTab()) S.webActive = S.webTabs[0].id;
+    if (!webGroupIds("a").length && !webGroupIds("b").length) S.webTabs.push({ id: newWebTabId(), url: "", nav: 0 });
+    if (!activeWebTab() || webFloating(S.webActive)) S.webActive = (S.webSplit && S.webSplit.a) || webGroupIds("a")[0] || webGroupIds("b")[0];
+    normalizeWebGroups();
     if (S.mode !== "web") S.webReturn = S.mode;   // 下見の「戻る」の戻り先として覚える
   }
   S.mode = m;
   updateWebBar();
   await render();
+  /* デスクトップ版はブラウザを開いたらすぐ触れるように、ポインターから始める */
+  if (HOST && m === "web" && !S.laserMode && !S.webBrowse) setLaserMode(true);
   toast(m === "wb" ? "ホワイトボード" : m === "bb" ? "黒板"
       : m === "web" ? "ブラウザモード（タブ切替・URL変更で書き込みは消えます）" : "PDF");
   if (m === "web" && !activeWebTab()?.url) $("webUrl").focus();
@@ -3729,7 +4690,8 @@ function setDrawMode() {
   S.selectedObjects = []; S.selectedImage = null;
   wrap.classList.remove("texting", "lasering", "editing", "erasing");
   wrap.classList.add("drawing");
-  redraw(); updateUI(); broadcastState(); toast("描画モード");
+  redraw(); updateUI(); broadcastState();
+  toast(HOST && S.mode === "web" ? "描画モード：ページは静止画になります（ページの操作は 1 ポインター）" : "描画モード");
 }
 
 function setSendMode(on) {
@@ -3752,7 +4714,9 @@ function setLaserMode(on) {
   wrap.classList.toggle("lasering", on);
   wrap.classList.toggle("drawing", !on && !S.textMode);
   updateUI(); broadcastState();
-  if (on && !was && S.mode === "web") {
+  if (on && !was && S.mode === "web" && HOST) {
+    toast("ポインター：ブラウザをそのまま操作できます（指している位置は受講者画面にも出ます）");
+  } else if (on && !was && S.mode === "web") {
     toast(webPointerThrough() ? "ポインター：ページをそのまま操作できます（受講者画面にも同期）"
                               : "ポインター：外部サイトは指すだけです（操作は 🖱 ページ操作）");
   }
@@ -4331,6 +5295,8 @@ $("btnPages").onclick = openSorter;
 $("btnWb").onclick = () => setMode("wb");
 $("btnWeb").onclick = () => setMode("web");
 $("webAddTab").onclick = () => addWebTab();
+$("webBack").onclick = () => hostGo(-1);
+$("webFwd").onclick = () => hostGo(1);
 $("webGo").onclick = () => { webNavigate($("webUrl").value); $("webUrl").blur(); };  // フォーカスを残すと後のCtrl+Vが入力欄行きになる
 $("webUrl").addEventListener("keydown", e => {
   e.stopPropagation();                          // 入力中の文字をショートカットに拾わせない
@@ -4398,7 +5364,7 @@ $("btnTakeOver").onclick = takeOver;
    台所のタイマーのように「残り時間の扇形」が縮んでいくアナログ表示＋デジタル表示。
    状態はこの画面が唯一の持ち主で、受講者画面(display.html)へは {t:"timer"} で毎秒配る。
    受け側は届いた値を描くだけなので、途中から開いたdisplayにも1秒以内に同じ表示が出る。 */
-const TIMER = { show: false, running: false, duration: 300, remain: 300, endAt: 0, x: .86, y: .78 };
+const TIMER = { show: false, running: false, duration: 0, remain: 0, endAt: 0, x: .86, y: .78 };
 const timerPop = $("timerPop"), timerFace = $("timerFace"), timerDigits = $("timerDigits");
 
 const timerRemainNow = () => TIMER.running ? (TIMER.endAt - Date.now()) / 1000 : TIMER.remain;
@@ -4525,20 +5491,17 @@ function setTimerShow(on) {
   if (on) { placeTimerPop(); renderTimer(); }
   broadcastTimer();
 }
-function setTimerDuration(sec) {
-  TIMER.duration = Math.max(60, sec);
-  TIMER.running = false; TIMER.remain = TIMER.duration; timerPrevRemain = null;
-  renderTimer(); broadcastTimer();
-}
+/* 動作中でも止まっていても、指定した秒数を今の設定へ足す。
+   プリセットボタン（+10分など）はこれを呼ぶだけなので、同じボタンを2回押せば2倍になる。 */
 function nudgeTimer(deltaSec) {
-  TIMER.duration = Math.max(60, TIMER.duration + deltaSec);
+  TIMER.duration = Math.max(0, TIMER.duration + deltaSec);
   if (TIMER.running) TIMER.endAt += deltaSec * 1000;
   else TIMER.remain = Math.max(0, TIMER.remain + deltaSec);
   renderTimer(); broadcastTimer();
 }
 $("btnTimer").onclick = () => setTimerShow(!TIMER.show);
 for (const b of document.querySelectorAll("[data-timermin]"))
-  b.onclick = () => setTimerDuration(Number(b.dataset.timermin) * 60);
+  b.onclick = () => nudgeTimer(Number(b.dataset.timermin) * 60);
 $("timerMinus").onclick = () => nudgeTimer(-60);
 $("timerPlus").onclick = () => nudgeTimer(60);
 $("timerStart").onclick = () => {
@@ -4802,8 +5765,26 @@ function notesMarkClass(key, nid) {
   const isCur = key ? key === cur : shadowObjects().some(o => o.nid && o.nid === nid);
   return "nmark" + (notesMarkerLabel(key, nid) ? "" : " dead") + (isCur ? " cur" : "");
 }
+/* 原稿の中の http(s) URL をリンクにする（クリックで埋め込みブラウザに開く）。
+   エスケープ済みの文字列に使う。URL の中の * や ~ が太字・打消しに化けないよう、
+   いったん ⟦番号⟧ に置き換えておき、最後に restore で戻す。 */
+const NOTES_URL_RE = /https?:\/\/[^\s<>"'`、。「」『』（）【】]+/g;
+function notesLinkify(escaped, keep) {
+  return escaped.replace(NOTES_URL_RE, raw => {
+    let url = raw, tail = "";
+    const cut = url.search(/&(quot|lt|gt);/);                 // エスケープ済みの " < > で切る
+    if (cut >= 0) { tail = url.slice(cut); url = url.slice(0, cut); }
+    const m = url.match(/(?:[.,;:!?)\]]|&gt;)+$/);          // 文末の句読点や閉じ括弧はURLに含めない
+    if (m) { tail = m[0] + tail; url = url.slice(0, -m[0].length); }
+    const html = `<a class="nlink" href="${url}" data-url="${url}">${url}</a>`;
+    if (!keep) return html + tail;
+    keep.push(html);
+    return `⟦${keep.length - 1}⟧` + tail;
+  });
+}
 function mdInline(text) {
-  let s = notesEsc(text);
+  const links = [];
+  let s = notesLinkify(notesEsc(text), links);
   s = s.replace(/\[\[([^\]\n]+)\]\]/g, (m, key) => notesMarkHtml(key));
   s = s.replace(/`([^`\n]+)`/g, (m, t) => `<code>${t}</code>`);
   s = s.replace(/\*\*([^\n]+?)\*\*/g, "<b>$1</b>");
@@ -4813,7 +5794,7 @@ function mdInline(text) {
      （中身の太字などは上の行で既に処理済み） */
   let prev;
   do { prev = s; s = s.replace(MD_COLOR_ESC, (m, color, inner) => `<span style="color:${color.replace(/[^#\w(),.% -]/g, "")}">${inner}</span>`); } while (s !== prev);
-  return s;
+  return s.replace(/⟦(\d+)⟧/g, (m, i) => links[+i]);
 }
 /* 各行に data-ln（元の行番号）を残す。表示⇄編集の切替で「いま見ている行」を合わせるため。
    見た目は台本らしく、# を部の見出し、## をカードの題にして、カード（白い枠）単位で並べる */
@@ -4847,7 +5828,7 @@ function mdToHtml(md) {
   /* ``` の中身は整形せずそのまま。チャットへ貼る文などをボタン1つでコピーできるようにする */
   const emitFence = () => {
     ensureCard(fence.ln); flush();
-    html += `<div class="ncode"><button type="button" class="ncopy" data-tip="この枠の中身をコピー">⧉ コピー</button><pre>${notesEsc(fence.lines.join("\n"))}</pre></div>`;
+    html += `<div class="ncode"><button type="button" class="ncopy" data-tip="この枠の中身をコピー">⧉ コピー</button><pre>${notesLinkify(notesEsc(fence.lines.join("\n")))}</pre></div>`;
     fence = null;
   };
   lines.forEach((raw, ln) => {
@@ -5244,7 +6225,21 @@ async function notesCopyText(text) {
     document.body.appendChild(ta); ta.select(); const ok = document.execCommand("copy"); ta.remove(); return ok;
   } catch (_) { return false; }
 }
+/* 原稿のリンクは埋め込みブラウザで開く。空のタブがあればそこへ、無ければ新しいタブで */
+async function openLinkInBrowser(url) {
+  commitText();
+  if (S.mode !== "web") await setMode("web");
+  const tab = activeWebTab();
+  if (tab && !tab.cap && !tab.url) {
+    tab.url = url; tab.local = null; tab.nav = (tab.nav || 0) + 1;
+    await webChanged();
+  } else {
+    await addWebTab(url);
+  }
+}
 notesEd.addEventListener("click", e => {
+  const link = e.target.closest("a.nlink");
+  if (link) { e.preventDefault(); openLinkInBrowser(link.dataset.url); return; }
   const secBtn = e.target.closest(".nsecEdit");
   if (secBtn) { notesEditSection(+secBtn.dataset.sec); return; }
   const cp = e.target.closest(".ncopy");

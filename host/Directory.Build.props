@@ -1,0 +1,7 @@
+<Project>
+  <!-- Google ドライブ上では apphost の書き込みが失敗するので、ビルド出力はローカルディスクに置く -->
+  <PropertyGroup>
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+    <ArtifactsPath>$(LOCALAPPDATA)\PdfPresenterHost\build</ArtifactsPath>
+  </PropertyGroup>
+</Project>

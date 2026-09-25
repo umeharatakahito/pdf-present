@@ -23,6 +23,19 @@
   #webFrames img.capView{position:absolute;left:0;top:0;width:1280px;height:720px;display:none;
     background:#000;object-fit:contain;transform-origin:0 0}
   #webFrames img.capView.active{display:block}
+  /* 2画面分割中：プレゼン画面と同じ境界線を映す（操作はできず、位置合わせだけ） */
+  #webDivider{position:absolute;top:0;height:100%;width:2px;background:rgba(0,0,0,.25);display:none}
+  #webDivider.show{display:block}
+  /* スライドの上に浮かべたブラウザ。確定した書き込み（base）より上、書きかけの線とポインタより下 */
+  #webFloatD{position:absolute;display:none;overflow:hidden;background:#fff;box-shadow:0 6px 24px rgba(0,0,0,.45);outline:3px solid #2563eb}
+  #webFloatD.show{display:block}
+  #webFloatD iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;background:#fff}
+  /* デスクトップ版：浮かべた枠の位置だけ下の窓の本物が透けるよう、背景を抜く（スライドは base に描く） */
+  html.hostFloat,html.hostFloat body{background:transparent}
+  html.hostFloat #surface{background:transparent}
+  /* デスクトップ版：ブラウザモード中は下の窓に本物が写るので、背景を抜いて注釈だけを重ねる */
+  html.hostMirror,html.hostMirror body{background:transparent}
+  html.hostMirror #surface{background:transparent;box-shadow:none}
   #gifPlayers{position:fixed;width:1px;height:1px;overflow:hidden;left:-2px;top:-2px;opacity:0;pointer-events:none}
   /* プレゼン画面と同じ発表タイマー。位置・残り時間は {t:"timer"} で毎秒届く値をそのまま描く */
   #timerBox{position:absolute;display:none;flex-direction:column;align-items:center;gap:4px;
@@ -33,7 +46,7 @@
 </style>
 </head>
 <body>
-<div id="wrap"><div id="surface"><div id="webFrames"></div><canvas id="base"></canvas><canvas id="live"></canvas><canvas id="cursor"></canvas><div id="timerBox"><canvas id="timerFace"></canvas><div class="digits" id="timerDigits">0:00</div></div></div></div>
+<div id="wrap"><div id="surface"><div id="webFrames"></div><canvas id="base"></canvas><div id="webFloatD"></div><canvas id="live"></canvas><canvas id="cursor"></canvas><div id="webDivider"></div><div id="timerBox"><canvas id="timerFace"></canvas><div class="digits" id="timerDigits">0:00</div></div></div></div>
 <div id="gifPlayers" aria-hidden="true"></div>
 <div id="status">接続中…</div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -58,7 +71,8 @@ function layout(){
   if(h>ah){h=ah;w=h*R.aspect}
   surface.style.width=w+"px";surface.style.height=h+"px";
   for(const cv of [base,live,cursor]){cv.width=Math.max(1,Math.round(w*devicePixelRatio));cv.height=Math.max(1,Math.round(h*devicePixelRatio));cv.style.width=w+"px";cv.style.height=h+"px";const x=cv.getContext("2d");x.setTransform(devicePixelRatio*w/R.w,0,0,devicePixelRatio*h/R.h,0,0)}
-  scaleWebFrames();
+  syncWebFrames(lastWeb);
+  syncWebFloat(lastFloat);
   redraw();
 }
 addEventListener("resize",()=>{layout();updateNativeBackground()});
@@ -85,6 +99,12 @@ function redraw(){
   if(board!=="web"){                       // ブラウザモードは背景を塗らず、下のiframeを見せる
     const backdrop=nativeBg||bg;
     if(backdrop)bctx.drawImage(backdrop,0,0,R.w,R.h);else{bctx.fillStyle="#fff";bctx.fillRect(0,0,R.w,R.h)}
+    if(hostFloat&&floatD){
+      /* 浮かべた窓の位置を透かし、その外側に青い枠を描く（操作画面と同じ見た目） */
+      const fx=floatD.x*R.w,fy=floatD.y*R.h,fw=floatD.w*R.w,fh=floatD.h*R.h,lw=3*R.w/(surface.clientWidth||R.w);
+      bctx.clearRect(fx,fy,fw,fh);
+      bctx.save();bctx.strokeStyle="#2563eb";bctx.lineWidth=lw;bctx.strokeRect(fx-lw/2,fy-lw/2,fw+lw,fh+lw);bctx.restore();
+    }
   }
   for(const o of objs)drawObject(bctx,o);
 }
@@ -94,19 +114,72 @@ function redraw(){
    こちらはURLとnav（読み直し回数）が変わった時だけsrcを入れ直す。
    iframeは1280x720の仮想画面で描かせ、scaleで枠に合わせる（プレゼン画面と同じ決まり）。
    ページ内のスクロール・クリックは同期されない。 */
-const WEB_VIEW_W=1280;
+const WEB_VIEW_W=1280, WEB_VIEW_H=720, WEB_DIVIDER_W=10;
 const webFrames=document.getElementById("webFrames");
-function scaleWebFrames(){
-  const scale=(surface.clientWidth||WEB_VIEW_W)/WEB_VIEW_W;
-  for(const f of webFrames.children)f.style.transform=`scale(${scale})`;
+/* プレゼン画面が2画面分割中なら、こちらも同じ比率で左右2枠に分けて映す（操作はしない）。 */
+function webPaneList(web){
+  const w=surface.clientWidth||WEB_VIEW_W, h=surface.clientHeight||WEB_VIEW_H;
+  if(!web.split)return[{id:web.active,box:{left:0,width:w,height:h}}];
+  const half=WEB_DIVIDER_W/2;
+  const aw=Math.max(20,Math.round(w*web.split.ratio-half)), bw=Math.max(20,w-aw-WEB_DIVIDER_W);
+  return[{id:web.split.a,box:{left:0,width:aw,height:h}},{id:web.split.b,box:{left:aw+WEB_DIVIDER_W,width:bw,height:h}}];
 }
 const capFrames=new Map();          // 画面共有タブの最新フレーム（tabId -> dataURL）。要素より先に届いても保持する
+/* デスクトップ版（PDF-Presenter.exe）の表示窓で開かれた時。ブラウザのタブは exe が
+   この窓の真下に本物を写すので、ここでは iframe を開かず、舞台を透明にして位置だけ知らせる。
+   注釈・ポインタ・タイマーは今までどおりこのページが上に描く。 */
+const HOST=!!(window.chrome&&window.chrome.webview)&&/[?&]host=1\b/.test(location.search);
+let hostMirror=false, hostLastSurface="";
+function hostPostSurface(){
+  if(!HOST)return;
+  const r=surface.getBoundingClientRect();
+  const rect=hostFloat&&floatD?{x:r.left+floatD.x*r.width,y:r.top+floatD.y*r.height,w:floatD.w*r.width,h:floatD.h*r.height}
+                              :{x:r.left,y:r.top,w:r.width,h:r.height};
+  const msg={t:"surface",on:hostMirror||hostFloat,dpr:devicePixelRatio||1,rect};
+  const key=JSON.stringify(msg);
+  if(key===hostLastSurface)return;
+  hostLastSurface=key;window.chrome.webview.postMessage(msg);
+}
+if(HOST)setInterval(hostPostSurface,250);
+let lastWeb=null;
+/* ---------- スライドの上に浮かべたブラウザ ----------
+   プレゼン画面の state.float（{id,url,nav,x,y,w,h}、舞台に対する0〜1）と同じ位置に同じページを出す。
+   デスクトップ版は下の窓の DWM 複製をその位置に出させ、こちらは base のその部分を透かすだけ。 */
+let floatD=null, hostFloat=false, lastFloat=null;
+const webFloatD=document.getElementById("webFloatD");
+function syncWebFloat(fl){
+  lastFloat=fl;
+  floatD=board!=="web"&&fl?fl:null;
+  hostFloat=HOST&&!!floatD;
+  document.documentElement.classList.toggle("hostFloat",hostFloat);
+  hostPostSurface();
+  const show=!!floatD&&!hostFloat;
+  webFloatD.classList.toggle("show",show);
+  if(!show){if(!floatD)webFloatD.innerHTML="";return}
+  const w=surface.clientWidth||WEB_VIEW_W,h=surface.clientHeight||WEB_VIEW_H;
+  Object.assign(webFloatD.style,{left:floatD.x*w+"px",top:floatD.y*h+"px",width:floatD.w*w+"px",height:floatD.h*h+"px"});
+  const stamp=floatD.id+"\n"+(floatD.nav||0)+"\n"+(floatD.url||"");
+  let el=webFloatD.firstElementChild;
+  if(!el||el.dataset.stamp!==stamp){webFloatD.innerHTML="";el=document.createElement("iframe");el.setAttribute("allow","fullscreen");el.src=floatD.url||"about:blank";el.dataset.stamp=stamp;webFloatD.appendChild(el)}
+  Object.assign(el.style,{width:floatD.w*WEB_VIEW_W+"px",height:floatD.h*WEB_VIEW_H+"px",transform:`scale(${w/WEB_VIEW_W})`});
+}          // 直近のタブ構成。ウィンドウのリサイズ時に枠を描き直すため覚えておく
 function syncWebFrames(web){
-  webFrames.classList.toggle("show",board==="web"&&!!web);
+  lastWeb=web;
+  const panes=(board==="web"&&web)?webPaneList(web):[];
+  const anyReal=web&&panes.some(p=>{const t=web.tabs.find(x=>x.id===p.id);return t&&!t.cap});
+  hostMirror=HOST&&board==="web"&&!!anyReal;
+  document.documentElement.classList.toggle("hostMirror",hostMirror);
+  hostPostSurface();
+  webFrames.classList.toggle("show",board==="web"&&!!web&&!hostMirror);
+  const div=document.getElementById("webDivider");
+  div.classList.toggle("show",panes.length>1);
+  if(panes.length>1)div.style.left=(panes[0].box.left+panes[0].box.width+WEB_DIVIDER_W/2)+"px";
   if(!web)return;
+  const shown=new Map(panes.map(p=>[p.id,p.box]));
   const ids=new Set(web.tabs.map(t=>t.id));
   for(const f of [...webFrames.children])if(!ids.has(f.dataset.tabId)){capFrames.delete(f.dataset.tabId);f.remove()}
   for(const tab of web.tabs){
+    if(HOST&&!tab.cap)continue;               // 本物は exe が写す
     let f=webFrames.querySelector(`[data-tab-id="${tab.id}"]`);
     const stamp=tab.cap?"cap":`${tab.nav||0}\n${tab.url||""}`;
     /* URLが変わったら要素ごと作り直す（読み込み拒否で固まったiframeはsrc差し替えでは復帰しない） */
@@ -116,9 +189,11 @@ function syncWebFrames(web){
       else{f=document.createElement("iframe");f.setAttribute("allow","fullscreen");f.src=tab.url||"about:blank"}
       f.dataset.tabId=tab.id;f.dataset.stamp=stamp;webFrames.appendChild(f)
     }
-    f.classList.toggle("active",tab.id===web.active);
+    const paneBox=shown.get(tab.id);
+    /* プレゼン画面と同じく、高さ720固定・幅は枠の縦横比に合わせて、縦横同じ倍率で縮める */
+    if(paneBox){f.style.left=paneBox.left+"px";f.style.width=Math.round(WEB_VIEW_H*paneBox.width/paneBox.height)+"px";f.style.height=WEB_VIEW_H+"px";f.style.transform=`scale(${paneBox.height/WEB_VIEW_H})`}
+    f.classList.toggle("active",!!paneBox);
   }
-  scaleWebFrames();
 }
 
 /* プレゼン画面のページ操作（スクロール・クリック・入力）を同じ場所の要素へ再生する。
@@ -368,7 +443,7 @@ function onMessage(m){
   /* プレゼン画面が後から開かれた／再読み込みされた場合、こちらが隠れていると生存信号が
      止まっているため相手はdisplayの存在に気づけない。状態が届いたら必ず名乗り直す。 */
   if(m.t==="state")sendDisplayAlive();
-  if(m.t==="state"){const nextKey=`${m.board||"pdf"}:${m.page||1}`;if(viewKey&&nextKey!==viewKey){laserTrails.clear();editObject=null}viewKey=nextKey;document.title=m.board==="web"?"Browser":m.hasPdf&&m.pdfName?m.pdfName:(m.board==="wb"?"Whiteboard":"PDF Presenter Display");board=m.board||"pdf";page=m.page||1;syncWebFrames(m.web);stageKnown=stageKnown||!!(m.stageW&&m.stageH);mode=m.mode||mode;sendMode=!!m.sendMode;pointerHold=!!m.pointerHold;pointerWidth=m.width||pointerWidth;if(m.stageW&&m.stageH&&(R.w!==m.stageW||R.h!==m.stageH)){R.w=m.stageW;R.h=m.stageH;R.aspect=R.w/R.h;layout()}objs=m.objs||[];redraw();updateNativeBackground();if(replayShowing){liveObject=null;replayShowing=false;replayApproach=null;cursors.delete("replay")}drawLive()}
+  if(m.t==="state"){const nextKey=`${m.board||"pdf"}:${m.page||1}`;if(viewKey&&nextKey!==viewKey){laserTrails.clear();editObject=null}viewKey=nextKey;document.title=m.board==="web"?"Browser":m.hasPdf&&m.pdfName?m.pdfName:(m.board==="wb"?"Whiteboard":"PDF Presenter Display");board=m.board||"pdf";page=m.page||1;syncWebFrames(m.web);syncWebFloat(m.float);stageKnown=stageKnown||!!(m.stageW&&m.stageH);mode=m.mode||mode;sendMode=!!m.sendMode;pointerHold=!!m.pointerHold;pointerWidth=m.width||pointerWidth;if(m.stageW&&m.stageH&&(R.w!==m.stageW||R.h!==m.stageH)){R.w=m.stageW;R.h=m.stageH;R.aspect=R.w/R.h;layout()}objs=m.objs||[];redraw();updateNativeBackground();if(replayShowing){liveObject=null;replayShowing=false;replayApproach=null;cursors.delete("replay")}drawLive()}
   else if(m.t==="bg"){const img=new Image();img.onload=()=>{bg=img;bgBoard=m.board||"pdf";bgPage=m.page||0;R.w=m.w||R.w;R.h=m.h||R.h;R.aspect=R.w/R.h;layout();updateNativeBackground()};img.src=m.dataURL}
   else if(m.t==="timer"){timerState=m;timerRecvAt=performance.now();renderTimer()}
   else if(m.t==="webOp")applyWebOp(m);
