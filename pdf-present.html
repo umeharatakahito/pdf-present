@@ -628,7 +628,7 @@
   </div>
   <div class="timerRow">
     <button id="timerStart">▶ 開始</button>
-    <button id="timerReset">リセット</button>
+    <button id="timerReset" data-tip="0:00に戻す（止めて、設定した時間も消します）">リセット</button>
     <button id="timerClose" data-tip="タイマーを閉じる（受講者画面からも消えます）">×閉じる</button>
   </div>
 </div>
@@ -1399,6 +1399,15 @@ function handleRemoteMessage(msg) {
   if (msg.t === "displayGone") { displayAlives.delete(msg.id || "display"); updateDisplayWarning(); return; }
   if (msg.t === "displayPresence") {
     if (msg.count > displayCount) { displayWarnMuted = false; capForce = true; }   // 新しく繋がったら改めて警告・画面共有の現フレームも送る
+    /* 受講者画面が繋がっているのに、まだ資料を頼まれていない。受講者画面がこちらより先に開いて
+       依頼（displaySync）が空振りした時に起きる（デスクトップ版は必ずこの順で開く）。
+       このままだと受講者画面は資料を持てず、こちらの小さい画像を引き伸ばして出し続けるので、自分から送る */
+    if ((msg.count || 0) > 0 && !displayWantsPdf) {
+      displayWantsPdf = true;
+      sentPdfSources = new Set();
+      syncDisplayPdf(true);
+      hostLog("受講者画面へ資料を送り始めた（依頼を待たずに）");
+    }
     displayCount = msg.count || 0;
     if (!displayCount) displayAlives.clear();
     updateDisplayWarning();
@@ -3417,6 +3426,15 @@ function hostBrowserRect() {      // ブラウザ窓が重なっている範囲�
   return S.mode === "web" ? { x: 0, y: 0, w: 1, h: 1 } : null;
 }
 let hostInkTimer = null, hostInkLast = "";
+/* exe の動作記録（host.log）へ書く。異常終了の原因を後から追えるよう、操作の区切りやエラーを残す */
+function hostLog(text) {
+  if (!HOST) return;
+  try { window.chrome.webview.postMessage({ t: "log", text: String(text) }); } catch (_) {}
+}
+if (HOST) {
+  addEventListener("error", e => hostLog(`JSエラー: ${e.message} (${(e.filename || "").split("/").pop()}:${e.lineno})`));
+  addEventListener("unhandledrejection", e => hostLog("JSエラー(Promise): " + (e.reason?.stack || e.reason)));
+}
 function hostSendInk() {
   hostInkTimer = null;
   const r = hostBrowserRect(), k = layerKey();
@@ -3606,28 +3624,35 @@ function setWebSplitRatio(r) {
   S.webSplit.ratio = Math.max(.15, Math.min(.85, r));
   syncWebFrames(); broadcastState();
 }
+/* ドラッグ中は線の位置だけを動かし、枠の幅は指を離した時に1回だけ変える（デスクトップ版の本物のブラウザの
+   大きさ変更や、受講者画面・保存へのやり取りを、マウスが動くたびに起こさないため） */
 (() => {
   const div = $("webDivider");
-  let dragging = false, moved = false, startX = 0, startRatio = .5;
+  let dragging = false, moved = false, startX = 0, startRatio = .5, ratio = .5;
   div.addEventListener("pointerdown", e => {
     if (!S.webSplit || e.button !== 0) return;
     e.stopPropagation();                       // wrapのペン開始に化けさせない
-    dragging = true; moved = false; startX = e.clientX; startRatio = S.webSplit.ratio;
+    dragging = true; moved = false; startX = e.clientX; startRatio = ratio = S.webSplit.ratio;
     try { div.setPointerCapture(e.pointerId); } catch (_) {}
     div.classList.add("dragging");
+    hostLog(`境界線ドラッグ開始（操作画面） ratio=${startRatio.toFixed(3)}`);
   });
   div.addEventListener("pointermove", e => {
     if (!dragging || !S.webSplit) return;
     e.stopPropagation();
     const dx = e.clientX - startX;
     if (Math.abs(dx) > 3) moved = true;
-    if (moved) setWebSplitRatio(startRatio + dx / (S.w || WEB_VIEW_W));
+    if (!moved) return;
+    ratio = Math.max(.15, Math.min(.85, startRatio + dx / (S.w || WEB_VIEW_W)));
+    div.style.left = ratio * (S.w || WEB_VIEW_W) + "px";      // 線だけ動かす
   });
   const end = e => {
     if (!dragging) return;
     e.stopPropagation();
     dragging = false; div.classList.remove("dragging");
-    if (!moved) closeWebSplit();
+    if (!moved) { hostLog("境界線クリック（分割解除）"); return closeWebSplit(); }
+    setWebSplitRatio(ratio);                                   // ここで1回だけ並べ直して知らせる
+    hostLog(`境界線ドラッグ終了（操作画面） ratio=${ratio.toFixed(3)}`);
   };
   div.addEventListener("pointerup", end);
   div.addEventListener("pointercancel", end);
@@ -5610,7 +5635,8 @@ $("timerStart").onclick = () => {
   }
   timerPrevRemain = null; renderTimer(); broadcastTimer();
 };
-$("timerReset").onclick = () => { TIMER.running = false; TIMER.remain = TIMER.duration; timerPrevRemain = null; renderTimer(); broadcastTimer(); };
+/* リセット＝0:00に戻す。止めて、足し込んだ時間も消す（+60分の後に−1分を何十回も押さずに済むように） */
+$("timerReset").onclick = () => { TIMER.running = false; TIMER.duration = 0; TIMER.remain = 0; timerPrevRemain = null; renderTimer(); broadcastTimer(); };
 $("timerClose").onclick = () => setTimerShow(false);
 
 /* 古いキャッシュのまま操作していないか判別できるよう、版数を常時表示しつつ起動時にも出す */

@@ -85,6 +85,10 @@ $env:PDF_PRESENTER_PORT = "8790"; $env:PDF_PRESENTER_WINDOWED = "1"; .\PDF-Prese
 
 `PDF_PRESENTER_WINDOWED=1` は、表示窓を隣のモニター全面ではなく小さな窓で出します。
 
+### 普段使う場所
+
+起動用の exe は `%LOCALAPPDATA%\Programs\PDF Presenter\` に置いています（`PDF-Presenter.exe` と `server.exe` の2つ）。デスクトップとスタートメニューの「PDF Presenter」はここを指すショートカットです。この2つだけで動き（画面の中身は server.exe が内蔵）、Google ドライブがつながっていなくても起動できます。exe を作り直したら、このフォルダにもコピーします。
+
 ### 配布用exeの作り方
 
 プレゼンツールフォルダ直下の `PDF-Presenter.exe` が配布用の最新版です。.NETが入っていないPCでも単体で動くよう、自己完結の単一exeとしてビルドしています。作り直す時は次のとおりです。

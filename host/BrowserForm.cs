@@ -157,38 +157,109 @@ sealed class BrowserForm : Form
         e.Graphics.FillRectangle(line, dividerRect.X + dividerRect.Width / 2 - 1, dividerRect.Y, 2, dividerRect.Height);
     }
 
+    /* 境界線のドラッグ。ドラッグ中は青いガイドの線（別の小さな窓）だけを動かし、左右のブラウザの大きさは
+       指を離した時に1回だけ変える。ドラッグ中に毎回2つのブラウザ（別のプログラム）の大きさを変え、ページとも
+       やり取りしていたところ、画面が固まって異常終了したことがあったため。 */
+    double dividerDragRatio;
+    DividerGuide? guide;
+
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
         if (e.Button != MouseButtons.Left || split is not { } sp || !dividerRect.Contains(e.Location)) return;
         dividerDrag = true; dividerMoved = false;
-        dividerStartX = e.X; dividerStartRatio = sp.Ratio;
+        dividerStartX = e.X; dividerStartRatio = dividerDragRatio = sp.Ratio;
         Capture = true;
         Invalidate();
+        Log.Write($"境界線ドラッグ開始（ブラウザ窓） ratio={sp.Ratio:F3}");
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
         Cursor = split != null && (dividerDrag || dividerRect.Contains(e.Location)) ? Cursors.SizeWE : Cursors.Default;
-        if (!dividerDrag || split is not { } sp || ClientSize.Width <= 0) return;
+        if (!dividerDrag || split is null || ClientSize.Width <= 0) return;
         int dx = e.X - dividerStartX;
         if (Math.Abs(dx) > 3) dividerMoved = true;
         if (!dividerMoved) return;
-        double ratio = Math.Clamp(dividerStartRatio + dx / (double)ClientSize.Width, .15, .85);
-        split = sp with { Ratio = ratio };
-        Relayout();
-        post?.Invoke(new { t = "hostSplitRatio", ratio });
+        dividerDragRatio = Math.Clamp(dividerStartRatio + dx / (double)ClientSize.Width, .15, .85);
+        ShowGuide(dividerDragRatio);
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
+        EndDividerDrag();
+    }
+
+    /* 指を離す前にマウスの捕捉が外れた（別の窓が前に出た等）時も、途中の状態で止まらないよう同じように終える */
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        base.OnMouseCaptureChanged(e);
+        if (dividerDrag && !Capture) EndDividerDrag();
+    }
+
+    void EndDividerDrag()
+    {
         if (!dividerDrag) return;
         dividerDrag = false;
-        Capture = false;
+        if (Capture) Capture = false;
+        guide?.Hide();
         Invalidate();
-        if (!dividerMoved) post?.Invoke(new { t = "hostSplitClose" });   // 動かさずにクリック＝分割解除
+        if (!dividerMoved)
+        {
+            Log.Write("境界線クリック（分割解除）");
+            post?.Invoke(new { t = "hostSplitClose" });   // 動かさずにクリック＝分割解除
+            return;
+        }
+        if (split is { } sp)
+        {
+            split = sp with { Ratio = dividerDragRatio };
+            Relayout();                                                      // ここで1回だけ並べ直す
+            post?.Invoke(new { t = "hostSplitRatio", ratio = dividerDragRatio });
+        }
+        Log.Write($"境界線ドラッグ終了（ブラウザ窓） ratio={dividerDragRatio:F3}");
+    }
+
+    void ShowGuide(double ratio)
+    {
+        guide ??= new DividerGuide { Owner = this };
+        int w = ClientSize.Width, h = ClientSize.Height;
+        int aw = Math.Max(10, (int)Math.Round(w * ratio) - DividerPx / 2);
+        var at = PointToScreen(new Point(aw + DividerPx / 2 - 2, 0));
+        guide.Bounds = new Rectangle(at.X, at.Y, 4, h);
+        if (!guide.Visible) guide.Show(this);
+    }
+
+    /* ドラッグ中の位置を示す青い線。操作は受けない（クリックも素通し） */
+    sealed class DividerGuide : Form
+    {
+        public DividerGuide()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            AutoScaleMode = AutoScaleMode.None;
+            BackColor = Color.FromArgb(37, 99, 235);
+            Text = "PDF Presenter Divider";
+        }
+        protected override bool ShowWithoutActivation => true;
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TRANSPARENT | Native.WS_EX_LAYERED;
+                return cp;
+            }
+        }
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            SetLayeredWindowAttributes(Handle, 0, 255, 2);   // LWA_ALPHA：不透明のまま、クリックだけ素通しにする
+        }
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool SetLayeredWindowAttributes(IntPtr hwnd, int crKey, byte bAlpha, int dwFlags);
     }
 
     async Task InitTabAsync(string id, Tab tab)

@@ -443,6 +443,8 @@ function onMessage(m){
   /* プレゼン画面が後から開かれた／再読み込みされた場合、こちらが隠れていると生存信号が
      止まっているため相手はdisplayの存在に気づけない。状態が届いたら必ず名乗り直す。 */
   if(m.t==="state")sendDisplayAlive();
+  /* PDFがあるのにページ割当（deck）がまだ届いていない＝資料の依頼が空振りしている。頼み直す（8秒に1回まで） */
+  if(m.t==="state"&&m.hasPdf&&!deckOrder.length)requestResync();
   if(m.t==="state"){const nextKey=`${m.board||"pdf"}:${m.page||1}`;if(viewKey&&nextKey!==viewKey){laserTrails.clear();editObject=null}viewKey=nextKey;document.title=m.board==="web"?"Browser":m.hasPdf&&m.pdfName?m.pdfName:(m.board==="wb"?"Whiteboard":"PDF Presenter Display");board=m.board||"pdf";page=m.page||1;syncWebFrames(m.web);syncWebFloat(m.float);stageKnown=stageKnown||!!(m.stageW&&m.stageH);mode=m.mode||mode;sendMode=!!m.sendMode;pointerHold=!!m.pointerHold;pointerWidth=m.width||pointerWidth;if(m.stageW&&m.stageH&&(R.w!==m.stageW||R.h!==m.stageH)){R.w=m.stageW;R.h=m.stageH;R.aspect=R.w/R.h;layout()}objs=m.objs||[];redraw();updateNativeBackground();if(replayShowing){liveObject=null;replayShowing=false;replayApproach=null;cursors.delete("replay")}drawLive()}
   else if(m.t==="bg"){const img=new Image();img.onload=()=>{bg=img;bgBoard=m.board||"pdf";bgPage=m.page||0;R.w=m.w||R.w;R.h=m.h||R.h;R.aspect=R.w/R.h;layout();updateNativeBackground()};img.src=m.dataURL}
   else if(m.t==="timer"){timerState=m;timerRecvAt=performance.now();renderTimer()}

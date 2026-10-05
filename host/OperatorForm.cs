@@ -102,6 +102,7 @@ sealed class OperatorForm : Form
         string type = Str(m, "t");
         if (type == "hostGo") { browser.GoHistory(Str(m, "id"), (int)Num(m, "dir")); return; }
         if (type == "ink") { browser.SetInk(Str(m, "dataURL")); return; }
+        if (type == "log") { var text = Str(m, "text"); Log.Write("[画面] " + (text.Length > 500 ? text[..500] : text)); return; }
         if (type != "web") return;
 
         bool wasOn = webOn;
